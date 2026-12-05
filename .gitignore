@@ -44,7 +44,3 @@ yarn-error.log*
 /uploads/
 /prisma/dev.db
 /prisma/*.db
-
-# legacy reference (keep out of the app repo)
-/OldCode/
-/OldCode.zip
