@@ -1,0 +1,116 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Plus } from "lucide-react";
+import { PageHeader } from "@/components/ui/layout";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/card";
+import {
+  EmptyRow,
+  TBody,
+  TD,
+  TH,
+  THead,
+  TR,
+  Table,
+} from "@/components/ui/table";
+import { ConfirmForm } from "@/components/forms/confirm-form";
+import { prisma } from "@/lib/db";
+import { getProjectBySlug } from "@/lib/tenant";
+import { requireTenantSession } from "@/lib/auth/guards";
+import { disableUser } from "@/server/actions/users";
+import { formatDateTime } from "@/lib/utils";
+
+export const metadata = { title: "Users" };
+
+export default async function UsersPage({
+  params,
+}: {
+  params: Promise<{ project: string }>;
+}) {
+  const slug = (await params).project;
+  const project = await getProjectBySlug(slug);
+  if (!project) notFound();
+  const session = await requireTenantSession(project);
+
+  const users = await prisma.user.findMany({
+    where: { projectId: project.id },
+    orderBy: [{ role: "asc" }, { name: "asc" }],
+  });
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Users &amp; access"
+        description="Staff logins, role assignment and account status."
+        actions={
+          <Link href="/users/new">
+            <Button>
+              <Plus className="h-4 w-4" /> Add user
+            </Button>
+          </Link>
+        }
+      />
+      <Table>
+        <THead>
+          <TR>
+            <TH>User</TH>
+            <TH>Role</TH>
+            <TH>Status</TH>
+            <TH>Last login</TH>
+            <TH />
+          </TR>
+        </THead>
+        <TBody>
+          {users.length === 0 ? (
+            <EmptyRow colSpan={5} message="No users yet." />
+          ) : (
+            users.map((user) => (
+              <TR key={user.id}>
+                <TD>
+                  <p className="font-medium">
+                    {user.name}
+                    {user.id === session.sub ? (
+                      <span className="ml-2 text-xs text-muted-foreground">(you)</span>
+                    ) : null}
+                  </p>
+                  <p className="text-xs text-muted-foreground">{user.email}</p>
+                </TD>
+                <TD>
+                  <Badge tone="outline">{user.role.replace(/_/g, " ")}</Badge>
+                </TD>
+                <TD>
+                  <Badge tone={user.status ? "success" : "neutral"}>
+                    {user.status ? "Active" : "Disabled"}
+                  </Badge>
+                </TD>
+                <TD className="text-muted-foreground">
+                  {formatDateTime(user.lastLoginAt)}
+                </TD>
+                <TD>
+                  <div className="flex items-center justify-end gap-3">
+                    <Link
+                      href={`/users/${user.id}/edit`}
+                      className="text-sm font-medium text-primary hover:underline"
+                    >
+                      Edit
+                    </Link>
+                    {user.id === session.sub ? null : (
+                      <ConfirmForm
+                        action={disableUser}
+                        hidden={{ id: user.id }}
+                        confirmText={`Disable ${user.email}?`}
+                        variant="ghost"
+                      >
+                        Disable
+                      </ConfirmForm>
+                    )}
+                  </div>
+                </TD>
+              </TR>
+            ))
+          )}
+        </TBody>
+      </Table>
+    </div>
+  );
+}

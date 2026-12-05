@@ -1,0 +1,201 @@
+import { notFound } from "next/navigation";
+import { PageHeader } from "@/components/ui/layout";
+import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/input";
+import { MarkEntryForm } from "@/components/exams/mark-entry-form";
+import { prisma } from "@/lib/db";
+import { getProjectBySlug } from "@/lib/tenant";
+import { requireTenantSession } from "@/lib/auth/guards";
+import { money } from "@/lib/utils";
+
+export const metadata = { title: "Mark entry" };
+
+export default async function MarksPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ project: string }>;
+  searchParams: Promise<{ examId?: string; subjectId?: string }>;
+}) {
+  const slug = (await params).project;
+  const { examId = "", subjectId = "" } = await searchParams;
+  const project = await getProjectBySlug(slug);
+  if (!project) notFound();
+  await requireTenantSession(project);
+
+  const exams = await prisma.exam.findMany({
+    where: { projectId: project.id, deletedAt: null },
+    orderBy: { createdAt: "desc" },
+    include: { class: { select: { name: true } } },
+  });
+
+  const selectedExam = exams.find((exam) => exam.id === examId);
+  const examSubjects = selectedExam
+    ? await prisma.examSubject.findMany({
+        where: { projectId: project.id, examId: selectedExam.id },
+        include: { subject: true },
+        orderBy: { createdAt: "asc" },
+      })
+    : [];
+  const selected = examSubjects.find(
+    (examSubject) => examSubject.subjectId === subjectId,
+  );
+
+  if (!selectedExam || !selected) {
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          title="Mark entry"
+          description="Pick an exam and subject to open the keyboard-friendly mark sheet."
+        />
+        <form method="get" className="flex flex-wrap items-center gap-2">
+          <Select name="examId" defaultValue={examId} className="w-72">
+            <option value="">Select an exam</option>
+            {exams.map((exam) => (
+              <option key={exam.id} value={exam.id}>
+                {exam.class.name} — {exam.name}
+              </option>
+            ))}
+          </Select>
+          <Button type="submit" variant="outline">
+            Continue
+          </Button>
+        </form>
+        {selectedExam ? (
+          <form method="get" className="flex flex-wrap items-center gap-2">
+            <input type="hidden" name="examId" value={selectedExam.id} />
+            <Select name="subjectId" className="w-72">
+              <option value="">Select a subject</option>
+              {examSubjects.map((examSubject) => (
+                <option key={examSubject.id} value={examSubject.subjectId}>
+                  {examSubject.subject.name}
+                </option>
+              ))}
+            </Select>
+            <Button type="submit" variant="outline">
+              Open mark sheet
+            </Button>
+          </form>
+        ) : null}
+      </div>
+    );
+  }
+
+  const [examSubject, students, enrollments, marks] = await Promise.all([
+    prisma.examSubject.findFirst({
+      where: {
+        projectId: project.id,
+        examId: selectedExam.id,
+        subjectId: selected.subjectId,
+      },
+      include: {
+        components: { orderBy: { order: "asc" } },
+        subject: true,
+      },
+    }),
+    prisma.student.findMany({
+      where: {
+        projectId: project.id,
+        classId: selectedExam.classId,
+        deletedAt: null,
+      },
+      include: { subjects: true },
+      orderBy: { roll: "asc" },
+    }),
+    prisma.studentSubject.findMany({
+      where: { projectId: project.id, subjectId: selected.subjectId },
+      select: { studentId: true },
+    }),
+    prisma.examMark.findMany({
+      where: {
+        projectId: project.id,
+        examId: selectedExam.id,
+        subjectId: selected.subjectId,
+      },
+      include: { details: true },
+    }),
+  ]);
+
+  if (!examSubject) notFound();
+
+  const enrolled = new Set(enrollments.map((row) => row.studentId));
+  const visibleStudents =
+    enrollments.length > 0
+      ? students.filter((student) => enrolled.has(student.id))
+      : students;
+
+  const markByStudent = new Map(marks.map((mark) => [mark.studentId, mark]));
+
+  const rows = visibleStudents.map((student) => {
+    const mark = markByStudent.get(student.id);
+    const values: Record<string, number | null> = {};
+    for (const component of examSubject.components) {
+      const detail = mark?.details.find(
+        (row) => row.componentKey === component.componentKey,
+      );
+      values[component.componentKey] = detail?.marks == null ? null : money(detail.marks);
+    }
+    return {
+      id: student.id,
+      code: student.code,
+      name: student.name,
+      roll: student.roll,
+      isAbsent: mark?.isAbsent ?? false,
+      marks: values,
+    };
+  });
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title={`${selectedExam.name} — ${examSubject.subject.name}`}
+        description={`${selectedExam.class.name} · Full mark ${Number(
+          examSubject.fullMark,
+        )} · Pass ${Number(examSubject.overallPassMark)} · ${rows.length} students`}
+        actions={
+          <a href={`/exams/${selectedExam.id}`}>
+            <Button variant="outline">Back to exam</Button>
+          </a>
+        }
+      />
+      <form method="get" className="flex flex-wrap items-center gap-2 text-sm">
+        <Select name="examId" defaultValue={selectedExam.id} className="w-64">
+          {exams.map((exam) => (
+            <option key={exam.id} value={exam.id}>
+              {exam.class.name} — {exam.name}
+            </option>
+          ))}
+        </Select>
+        <Select name="subjectId" defaultValue={selected.subjectId} className="w-56">
+          {examSubjects.map((examSubject) => (
+            <option key={examSubject.id} value={examSubject.subjectId}>
+              {examSubject.subject.name}
+            </option>
+          ))}
+        </Select>
+        <Button type="submit" variant="outline" size="sm">
+          Switch
+        </Button>
+        {selectedExam.entryDisabled ? (
+          <span className="rounded-full bg-rose-50 px-3 py-1 text-xs font-medium text-rose-700">
+            Entry disabled by admin
+          </span>
+        ) : null}
+      </form>
+      <MarkEntryForm
+        examId={selectedExam.id}
+        subjectId={selected.subjectId}
+        components={examSubject.components.map((component) => ({
+          key: component.componentKey,
+          label: component.label,
+          totalMark: Number(component.totalMark),
+          passMark: Number(component.passMark),
+          convertTo:
+            component.convertTo == null ? null : Number(component.convertTo),
+        }))}
+        students={rows}
+        disabled={selectedExam.entryDisabled}
+      />
+    </div>
+  );
+}

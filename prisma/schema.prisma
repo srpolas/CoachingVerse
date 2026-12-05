@@ -1,0 +1,1286 @@
+// CoachingVerse — Prisma schema
+// Platform layer (projects, packages, subscriptions, invoices)
+// + tenant layer (school/coaching data, every row scoped by projectId)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Enums
+// ─────────────────────────────────────────────────────────────
+
+enum ProjectStatus {
+  TRIAL
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+}
+
+enum BillingCycle {
+  MONTHLY
+  YEARLY
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  EXPIRED
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PARTIAL
+  PAID
+  OVERDUE
+  VOID
+}
+
+enum InvoiceItemKind {
+  BASE
+  STUDENT_SEAT
+  TEACHER_SEAT
+  ADJUSTMENT
+}
+
+enum PaymentMethod {
+  CASH
+  BANK
+  BKASH
+  NAGAD
+  ROCKET
+  OTHER
+}
+
+enum QuotaType {
+  STUDENTS
+  TEACHERS
+}
+
+enum QuotaRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum TenantRole {
+  ADMIN
+  PRINCIPAL
+  TEACHER
+  STUDENT
+  EXAM_COMMITTEE
+  LIBRARIAN
+  OFFICE_CLERK
+}
+
+enum Gender {
+  MALE
+  FEMALE
+}
+
+enum Religion {
+  ISLAM
+  HINDUISM
+  CHRISTIANITY
+  BUDDHISM
+  OTHERS
+}
+
+enum BloodGroup {
+  A_POSITIVE
+  A_NEGATIVE
+  B_POSITIVE
+  B_NEGATIVE
+  AB_POSITIVE
+  AB_NEGATIVE
+  O_POSITIVE
+  O_NEGATIVE
+}
+
+enum GroupType {
+  COMMON
+  SCIENCE
+  HUMANITIES
+  BUSINESS_STUDIES
+}
+
+enum StudentStatus {
+  ACTIVE
+  INACTIVE
+  TC
+}
+
+enum Shift {
+  MORNING
+  DAY
+  EVENING
+}
+
+enum ExamCategory {
+  MAIN
+  MODEL_TEST
+}
+
+enum PassingType {
+  OVERALL
+  INDIVIDUAL
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  LEAVE
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum StudentSubjectType {
+  MAJOR
+  FOURTH
+  ADDITIONAL
+}
+
+enum ProfileUpdateStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum FeeAccountStatus {
+  DUE
+  PARTIAL
+  PAID
+}
+
+enum FeeInvoiceStatus {
+  DUE
+  PARTIAL
+  PAID
+  VOID
+}
+
+enum FeeTransactionType {
+  DEBIT
+  CREDIT
+}
+
+// ─────────────────────────────────────────────────────────────
+// Platform layer
+// ─────────────────────────────────────────────────────────────
+
+model PlatformAdmin {
+  id           String    @id @default(cuid())
+  name         String
+  email        String    @unique
+  passwordHash String
+  status       Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  auditLogs     PlatformAuditLog[] @relation("PlatformActor")
+  payments      PaymentRecord[]    @relation("PaymentRecorder")
+  reviewedQuota QuotaRequest[]     @relation("QuotaReviewer")
+}
+
+model Project {
+  id           String        @id @default(cuid())
+  name         String
+  slug         String        @unique
+  customDomain String?       @unique
+  status       ProjectStatus @default(TRIAL)
+  timezone     String        @default("Asia/Dhaka")
+  currency     String        @default("BDT")
+  locale       String        @default("en")
+  logoUrl      String?
+  primaryColor String        @default("#4f46e5")
+  notes        String?
+  trialEndsAt  DateTime?
+  archivedAt   DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  settings        ProjectSetting?
+  subscriptions   Subscription[]
+  invoices        Invoice[]
+  quotaRequests   QuotaRequest[]
+  users           User[]
+  rolePermissions RolePermission[]
+  academicYears   AcademicYear[]
+  classes         Class[]
+  houses          House[]
+  subjects        Subject[]
+  markingOptions  SubjectMarkingOption[]
+  assignments     SubjectAssignment[]
+  subjectTeachers SubjectTeacher[]
+  teachers        Teacher[]
+  staffs          Staff[]
+  committee       CommitteeMember[]
+  students        Student[]
+  studentSubjects StudentSubject[]
+  profileUpdates  StudentProfileUpdate[]
+  exams           Exam[]
+  examSubjects    ExamSubject[]
+  examComponents  ExamSubjectComponent[]
+  examMarks       ExamMark[]
+  examMarkDetails ExamMarkDetail[]
+  examRoutines    ExamRoutine[]
+  examStudents    ExamStudent[]
+  examTokens      ExamToken[]
+  admitCards      AdmitCard[]
+  classTests      ClassTestExam[]
+  classTestMarks  ClassTestMark[]
+  attendances     Attendance[]
+  teacherAtt      TeacherAttendance[]
+  staffAtt        StaffAttendance[]
+  timeSchedules   TimeSchedule[]
+  leaveApps       LeaveApplication[]
+  feeItems        FeeItem[]
+  feePackages     FeePackage[]
+  feePackageItems FeePackageItem[]
+  feeAccounts     StudentFeeAccount[]
+  feeInvoices     FeeInvoice[]
+  feeInvoiceItems FeeInvoiceItem[]
+  feeTransactions FeeTransaction[]
+  feeWaivers      FeeWaiver[]
+  auditLogs       AuditLog[]
+  accessLogs      UserAccessLog[]
+}
+
+model Package {
+  id                String       @id @default(cuid())
+  name              String       @unique
+  description       String?
+  billingCycle      BillingCycle @default(MONTHLY)
+  basePrice         Decimal      @db.Decimal(12, 2)
+  includedStudents  Int          @default(0)
+  includedTeachers  Int          @default(0)
+  extraStudentPrice Decimal      @default(0) @db.Decimal(12, 2)
+  extraTeacherPrice Decimal      @default(0) @db.Decimal(12, 2)
+  isActive          Boolean      @default(true)
+  sortOrder         Int          @default(0)
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  subscriptions Subscription[]
+}
+
+model Subscription {
+  id                 String             @id @default(cuid())
+  projectId          String
+  project            Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  packageId          String
+  package            Package            @relation(fields: [packageId], references: [id], onDelete: Restrict)
+  status             SubscriptionStatus @default(ACTIVE)
+  studentQuota       Int                @default(0)
+  teacherQuota       Int                @default(0)
+  billingCycle       BillingCycle       @default(MONTHLY)
+  priceSnapshot      Json
+  startDate          DateTime           @default(now())
+  currentPeriodStart DateTime           @default(now())
+  currentPeriodEnd   DateTime
+  canceledAt         DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  invoices Invoice[]
+
+  @@index([projectId, status])
+}
+
+model Invoice {
+  id             String        @id @default(cuid())
+  number         String        @unique
+  projectId      String
+  project        Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  subscriptionId String
+  subscription   Subscription  @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  issueDate      DateTime      @default(now())
+  dueDate        DateTime
+  periodStart    DateTime
+  periodEnd      DateTime
+  subtotal       Decimal       @db.Decimal(12, 2)
+  discount       Decimal       @default(0) @db.Decimal(12, 2)
+  total          Decimal       @db.Decimal(12, 2)
+  amountPaid     Decimal       @default(0) @db.Decimal(12, 2)
+  status         InvoiceStatus @default(DRAFT)
+  notes          String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  items    InvoiceItem[]
+  payments PaymentRecord[]
+
+  @@index([projectId, status])
+  @@index([status, dueDate])
+}
+
+model InvoiceItem {
+  id          String          @id @default(cuid())
+  invoiceId   String
+  invoice     Invoice         @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  kind        InvoiceItemKind
+  description String
+  quantity    Int             @default(1)
+  unitPrice   Decimal         @db.Decimal(12, 2)
+  amount      Decimal         @db.Decimal(12, 2)
+}
+
+model PaymentRecord {
+  id           String         @id @default(cuid())
+  invoiceId    String
+  invoice      Invoice        @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  amount       Decimal        @db.Decimal(12, 2)
+  method       PaymentMethod
+  reference    String?
+  paidAt       DateTime       @default(now())
+  recordedById String?
+  recordedBy   PlatformAdmin? @relation("PaymentRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+  notes        String?
+  createdAt    DateTime       @default(now())
+
+  @@index([invoiceId])
+}
+
+model QuotaRequest {
+  id             String             @id @default(cuid())
+  projectId      String
+  project        Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  type           QuotaType
+  currentLimit   Int
+  requestedLimit Int
+  reason         String
+  status         QuotaRequestStatus @default(PENDING)
+  reviewedById   String?
+  reviewedBy     PlatformAdmin?     @relation("QuotaReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt     DateTime?
+  reviewNote     String?
+  createdAt      DateTime           @default(now())
+
+  @@index([status, createdAt])
+}
+
+model PlatformAuditLog {
+  id        String         @id @default(cuid())
+  actorId   String?
+  actor     PlatformAdmin? @relation("PlatformActor", fields: [actorId], references: [id], onDelete: SetNull)
+  action    String
+  entity    String
+  entityId  String?
+  meta      Json?
+  ip        String?
+  createdAt DateTime       @default(now())
+
+  @@index([createdAt])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Tenant — identity / configuration
+// ─────────────────────────────────────────────────────────────
+
+model User {
+  id              String     @id @default(cuid())
+  projectId       String
+  project         Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  email           String
+  passwordHash    String
+  name            String
+  role            TenantRole
+  status          Boolean    @default(true)
+  teacherId       String?    @unique
+  teacher         Teacher?   @relation(fields: [teacherId], references: [id], onDelete: SetNull)
+  studentId       String?    @unique
+  student         Student?   @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  allowedClassIds Json?
+  lastLoginAt     DateTime?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  leaveApplications LeaveApplication[] @relation("LeaveUser")
+  accessLogs        UserAccessLog[]
+
+  @@unique([projectId, email])
+  @@index([projectId, role])
+}
+
+model RolePermission {
+  id        String     @id @default(cuid())
+  projectId String
+  project   Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  role      TenantRole
+  moduleKey String
+  canView   Boolean    @default(false)
+  canAdd    Boolean    @default(false)
+  canEdit   Boolean    @default(false)
+  canDelete Boolean    @default(false)
+  updatedAt DateTime   @updatedAt
+
+  @@unique([projectId, role, moduleKey])
+  @@index([projectId, role])
+}
+
+model ProjectSetting {
+  id               String   @id @default(cuid())
+  projectId        String   @unique
+  project          Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  orgName          String
+  eiin             String?
+  address          String?
+  phone            String?
+  email            String?
+  website          String?
+  logoUrl          String?
+  headerUrl        String?
+  signatureUrl     String?
+  sealUrl          String?
+  tcBackgroundUrl  String?
+  principalName    String?
+  convenerName     String?
+  collegiatePct    Decimal  @default(75) @db.Decimal(5, 2)
+  nonCollegiatePct Decimal  @default(60) @db.Decimal(5, 2)
+  updatedAt        DateTime @updatedAt
+}
+
+model AcademicYear {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name      String
+  startDate DateTime
+  endDate   DateTime
+  isCurrent Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@unique([projectId, name])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    String?
+  userEmail String?
+  action    String
+  entity    String
+  entityId  String?
+  details   Json?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  @@index([projectId, createdAt])
+}
+
+model UserAccessLog {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  loginTime DateTime @default(now())
+  ip        String?
+  userAgent String?
+}
+
+// ─────────────────────────────────────────────────────────────
+// Tenant — academic structure
+// ─────────────────────────────────────────────────────────────
+
+model Class {
+  id             String    @id @default(cuid())
+  projectId      String
+  project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name           String
+  numericalOrder Int       @default(0)
+  status         Boolean   @default(true)
+  deletedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  houses        House[]
+  subjects      Subject[]
+  students      Student[]
+  assignments   SubjectAssignment[]
+  exams         Exam[]
+  classTests    ClassTestExam[]
+  attendances   Attendance[]
+  timeSchedules TimeSchedule[]
+  feeInvoices   FeeInvoice[]
+  feePackages   FeePackage[]
+
+  @@unique([projectId, name])
+  @@index([projectId, deletedAt])
+}
+
+model House {
+  id        String    @id @default(cuid())
+  projectId String
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  classId   String
+  class     Class     @relation(fields: [classId], references: [id], onDelete: Restrict)
+  code      String
+  name      String
+  teacherId String?
+  teacher   Teacher?  @relation(fields: [teacherId], references: [id], onDelete: SetNull)
+  shift     Shift     @default(DAY)
+  order     Int       @default(0)
+  status    Boolean   @default(true)
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  students      Student[]
+  assignments   SubjectAssignment[]
+  exams         ExamSubject[]
+  classTests    ClassTestExam[]
+  attendances   Attendance[]
+  timeSchedules TimeSchedule[]
+
+  @@unique([projectId, code])
+  @@index([projectId, classId])
+}
+
+model Subject {
+  id            String    @id @default(cuid())
+  projectId     String
+  project       Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  classId       String
+  class         Class     @relation(fields: [classId], references: [id], onDelete: Restrict)
+  code          String?
+  name          String
+  group         GroupType @default(COMMON)
+  bindSubjectId String?
+  bindSubject   Subject?  @relation("BoundSubject", fields: [bindSubjectId], references: [id], onDelete: SetNull)
+  boundSubjects Subject[] @relation("BoundSubject")
+  improveAmount Decimal   @default(0) @db.Decimal(12, 2)
+  status        Boolean   @default(true)
+  deletedAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  markingOptions  SubjectMarkingOption[]
+  assignments     SubjectAssignment[]
+  subjectTeachers SubjectTeacher[]
+  studentSubjects StudentSubject[]
+  examSubjects    ExamSubject[]
+  classTests      ClassTestExam[]
+  examRoutines    ExamRoutine[]
+
+  @@unique([projectId, classId, name])
+  @@unique([projectId, classId, code])
+  @@index([projectId, classId, deletedAt])
+}
+
+model SubjectMarkingOption {
+  id               String   @id @default(cuid())
+  projectId        String
+  project          Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  subjectId        String
+  subject          Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  componentKey     String
+  label            String
+  totalMark        Decimal  @db.Decimal(6, 2)
+  passMark         Decimal  @db.Decimal(6, 2)
+  convertTo        Decimal? @db.Decimal(6, 2)
+  convertPass      Decimal? @db.Decimal(6, 2)
+  includeClassTest Boolean  @default(false)
+  order            Int      @default(0)
+
+  @@unique([projectId, subjectId, componentKey])
+}
+
+model SubjectAssignment {
+  id        String     @id @default(cuid())
+  projectId String
+  project   Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  classId   String
+  class     Class      @relation(fields: [classId], references: [id], onDelete: Cascade)
+  subjectId String
+  subject   Subject    @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  houseId   String?
+  house     House?     @relation(fields: [houseId], references: [id], onDelete: SetNull)
+  group     GroupType?
+  createdAt DateTime   @default(now())
+
+  @@unique([projectId, classId, subjectId, houseId, group])
+}
+
+model SubjectTeacher {
+  id        String  @id @default(cuid())
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  subjectId String
+  subject   Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  teacherId String
+  teacher   Teacher @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, subjectId, teacherId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Tenant — people
+// ─────────────────────────────────────────────────────────────
+
+model Teacher {
+  id             String    @id @default(cuid())
+  projectId      String
+  project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  code           String
+  name           String
+  nameBangla     String?
+  designation    String?
+  mobile         String?
+  email          String?
+  joinDate       DateTime?
+  punchCode      String?
+  numericalOrder Int       @default(0)
+  photoUrl       String?
+  address        String?
+  status         Boolean   @default(true)
+  deletedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  user            User?
+  houses          House[]
+  subjectTeachers SubjectTeacher[]
+  examSubjects    ExamSubject[]
+  classTests      ClassTestExam[]
+  attendances     TeacherAttendance[]
+  leaveApps       LeaveApplication[]
+
+  @@unique([projectId, code])
+  @@index([projectId, status, deletedAt])
+}
+
+model Staff {
+  id             String    @id @default(cuid())
+  projectId      String
+  project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  code           String
+  name           String
+  designation    String?
+  mobile         String?
+  email          String?
+  joinDate       DateTime?
+  numericalOrder Int       @default(0)
+  photoUrl       String?
+  address        String?
+  status         Boolean   @default(true)
+  deletedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  attendances StaffAttendance[]
+
+  @@unique([projectId, code])
+  @@index([projectId, status, deletedAt])
+}
+
+model CommitteeMember {
+  id          String    @id @default(cuid())
+  projectId   String
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  code        String
+  name        String
+  designation String?
+  mobile      String?
+  email       String?
+  photoUrl    String?
+  endDate     DateTime?
+  status      Boolean   @default(true)
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([projectId, code])
+}
+
+model Student {
+  id                String        @id @default(cuid())
+  projectId         String
+  project           Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  code              String
+  roll              Int           @default(0)
+  classId           String
+  class             Class         @relation(fields: [classId], references: [id], onDelete: Restrict)
+  houseId           String
+  house             House         @relation(fields: [houseId], references: [id], onDelete: Restrict)
+  group             GroupType     @default(COMMON)
+  session           String?
+  status            StudentStatus @default(ACTIVE)
+  name              String
+  nameBangla        String?
+  fatherName        String?
+  motherName        String?
+  guardianName      String?
+  guardianMobile    String?
+  studentMobile     String?
+  dob               DateTime?
+  gender            Gender?
+  religion          Religion?
+  bloodGroup        BloodGroup?
+  nid               String?
+  birthCertNo       String?
+  photoUrl          String?
+  presentAddress    String?
+  permanentAddress  String?
+  formEdit          Int           @default(0)
+  tcReason          String?
+  tcDate            DateTime?
+  testimonialIssued Boolean       @default(false)
+  testimonialSerial String?
+  testimonialDate   DateTime?
+  deletedAt         DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  user            User?
+  subjects        StudentSubject[]
+  profileUpdates  StudentProfileUpdate[]
+  examMarks       ExamMark[]
+  classTestMarks  ClassTestMark[]
+  examStudents    ExamStudent[]
+  examTokens      ExamToken[]
+  admitCards      AdmitCard[]
+  attendances     Attendance[]
+  feeAccount      StudentFeeAccount?
+  feeInvoices     FeeInvoice[]
+  feeTransactions FeeTransaction[]
+  feeWaivers      FeeWaiver[]
+
+  @@unique([projectId, code])
+  @@index([projectId, classId, houseId, status, deletedAt])
+  @@index([projectId, roll])
+}
+
+model StudentSubject {
+  id        String             @id @default(cuid())
+  projectId String
+  project   Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  studentId String
+  student   Student            @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  subjectId String
+  subject   Subject            @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  type      StudentSubjectType @default(MAJOR)
+  createdAt DateTime           @default(now())
+
+  @@unique([projectId, studentId, subjectId])
+  @@index([projectId, subjectId])
+}
+
+model StudentProfileUpdate {
+  id          String              @id @default(cuid())
+  projectId   String
+  project     Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  studentId   String
+  student     Student             @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  field       String
+  oldValue    String?
+  newValue    String?
+  status      ProfileUpdateStatus @default(PENDING)
+  requestedBy String?
+  reviewedBy  String?
+  reviewedAt  DateTime?
+  note        String?
+  createdAt   DateTime            @default(now())
+
+  @@index([projectId, status])
+}
+
+model LeaveApplication {
+  id         String      @id @default(cuid())
+  projectId  String
+  project    Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User        @relation("LeaveUser", fields: [userId], references: [id], onDelete: Cascade)
+  teacherId  String?
+  teacher    Teacher?    @relation(fields: [teacherId], references: [id], onDelete: SetNull)
+  startDate  DateTime
+  endDate    DateTime
+  reason     String
+  status     LeaveStatus @default(PENDING)
+  reviewedBy String?
+  reviewedAt DateTime?
+  reviewNote String?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  @@index([projectId, status])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Tenant — exams
+// ─────────────────────────────────────────────────────────────
+
+model Exam {
+  id                       String       @id @default(cuid())
+  projectId                String
+  project                  Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  code                     String
+  name                     String
+  classId                  String
+  class                    Class        @relation(fields: [classId], references: [id], onDelete: Restrict)
+  category                 ExamCategory @default(MAIN)
+  startDate                DateTime?
+  endDate                  DateTime?
+  mainResultPublished      Boolean      @default(false)
+  classTestResultPublished Boolean      @default(false)
+  entryDisabled            Boolean      @default(false)
+  classTestEntryDisabled   Boolean      @default(false)
+  connectedExamIds         Json?
+  weights                  Json?
+  isCombined               Boolean      @default(false)
+  deletedAt                DateTime?
+  createdAt                DateTime     @default(now())
+  updatedAt                DateTime     @updatedAt
+
+  subjects   ExamSubject[]
+  marks      ExamMark[]
+  routines   ExamRoutine[]
+  students   ExamStudent[]
+  tokens     ExamToken[]
+  admitCards AdmitCard[]
+  classTests ClassTestExam[]
+
+  @@unique([projectId, code])
+  @@index([projectId, classId, category, deletedAt])
+}
+
+model ExamSubject {
+  id              String      @id @default(cuid())
+  projectId       String
+  project         Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  examId          String
+  exam            Exam        @relation(fields: [examId], references: [id], onDelete: Cascade)
+  subjectId       String
+  subject         Subject     @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  houseId         String?
+  house           House?      @relation(fields: [houseId], references: [id], onDelete: SetNull)
+  group           GroupType?
+  fullMark        Decimal     @default(100) @db.Decimal(6, 2)
+  overallPassMark Decimal     @default(33) @db.Decimal(6, 2)
+  passingType     PassingType @default(OVERALL)
+  teacherId       String?
+  teacher         Teacher?    @relation(fields: [teacherId], references: [id], onDelete: SetNull)
+  teacherIds      Json?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  components ExamSubjectComponent[]
+
+  @@unique([projectId, examId, subjectId])
+  @@index([projectId, examId])
+}
+
+model ExamSubjectComponent {
+  id               String      @id @default(cuid())
+  projectId        String
+  project          Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  examSubjectId    String
+  examSubject      ExamSubject @relation(fields: [examSubjectId], references: [id], onDelete: Cascade)
+  componentKey     String
+  label            String
+  totalMark        Decimal     @db.Decimal(6, 2)
+  passMark         Decimal     @default(0) @db.Decimal(6, 2)
+  convertTo        Decimal?    @db.Decimal(6, 2)
+  convertPass      Decimal?    @db.Decimal(6, 2)
+  includeClassTest Boolean     @default(false)
+  order            Int         @default(0)
+
+  markDetails ExamMarkDetail[]
+
+  @@unique([projectId, examSubjectId, componentKey])
+}
+
+model ExamMark {
+  id         String   @id @default(cuid())
+  projectId  String
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  examId     String
+  exam       Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
+  studentId  String
+  student    Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  subjectId  String
+  isAbsent   Boolean  @default(false)
+  totalMark  Decimal? @db.Decimal(6, 2)
+  grade      String?
+  gradePoint Decimal? @db.Decimal(6, 2)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  details ExamMarkDetail[]
+
+  @@unique([projectId, examId, studentId, subjectId])
+  @@index([projectId, examId, subjectId])
+}
+
+model ExamMarkDetail {
+  id           String                @id @default(cuid())
+  projectId    String
+  project      Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  examMarkId   String
+  examMark     ExamMark              @relation(fields: [examMarkId], references: [id], onDelete: Cascade)
+  componentKey String
+  componentId  String?
+  component    ExamSubjectComponent? @relation(fields: [componentId], references: [id], onDelete: SetNull)
+  marks        Decimal?              @db.Decimal(6, 2)
+  isAbsent     Boolean               @default(false)
+
+  @@unique([projectId, examMarkId, componentKey])
+}
+
+model ClassTestExam {
+  id         String     @id @default(cuid())
+  projectId  String
+  project    Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  mainExamId String?
+  mainExam   Exam?      @relation(fields: [mainExamId], references: [id], onDelete: SetNull)
+  classId    String
+  class      Class      @relation(fields: [classId], references: [id], onDelete: Restrict)
+  houseId    String?
+  house      House?     @relation(fields: [houseId], references: [id], onDelete: SetNull)
+  subjectId  String
+  subject    Subject    @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  group      GroupType?
+  testName   String
+  testDate   DateTime?
+  fullMark   Decimal    @default(20) @db.Decimal(6, 2)
+  passMark   Decimal    @default(8) @db.Decimal(6, 2)
+  teacherId  String?
+  teacher    Teacher?   @relation(fields: [teacherId], references: [id], onDelete: SetNull)
+  teacherIds Json?
+  roomNo     String?
+  deletedAt  DateTime?
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  marks ClassTestMark[]
+
+  @@index([projectId, mainExamId, classId, subjectId])
+}
+
+model ClassTestMark {
+  id              String        @id @default(cuid())
+  projectId       String
+  project         Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  classTestExamId String
+  classTestExam   ClassTestExam @relation(fields: [classTestExamId], references: [id], onDelete: Cascade)
+  studentId       String
+  student         Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  marks           Decimal       @default(0) @db.Decimal(6, 2)
+  isAbsent        Boolean       @default(false)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@unique([projectId, classTestExamId, studentId])
+  @@index([projectId, studentId])
+}
+
+model ExamRoutine {
+  id        String    @id @default(cuid())
+  projectId String
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  examId    String
+  exam      Exam      @relation(fields: [examId], references: [id], onDelete: Cascade)
+  subjectId String?
+  subject   Subject?  @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  examDate  DateTime  @db.Date
+  startTime String?
+  endTime   String?
+  roomNo    String?
+  houseId   String?
+  gender    Gender?
+  religion  Religion?
+  rollRange String?
+  createdAt DateTime  @default(now())
+
+  @@index([projectId, examId, examDate])
+}
+
+model ExamStudent {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  examId    String
+  exam      Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
+  studentId String
+  student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([projectId, examId, studentId])
+}
+
+model ExamToken {
+  id          String   @id @default(cuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  examId      String
+  exam        Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
+  studentId   String
+  student     Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  tokenNumber String
+  generatedAt DateTime @default(now())
+
+  @@unique([projectId, examId, studentId])
+}
+
+model AdmitCard {
+  id         String    @id @default(cuid())
+  projectId  String
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  examId     String
+  exam       Exam      @relation(fields: [examId], references: [id], onDelete: Cascade)
+  studentId  String
+  student    Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  cardNumber String
+  printed    Boolean   @default(false)
+  printedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@unique([projectId, examId, studentId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Tenant — attendance
+// ─────────────────────────────────────────────────────────────
+
+model Attendance {
+  id        String           @id @default(cuid())
+  projectId String
+  project   Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  studentId String
+  student   Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  classId   String
+  class     Class            @relation(fields: [classId], references: [id], onDelete: Cascade)
+  houseId   String?
+  house     House?           @relation(fields: [houseId], references: [id], onDelete: SetNull)
+  subjectId String?
+  teacherId String?
+  period    Int?
+  date      DateTime         @db.Date
+  inTime    String?
+  outTime   String?
+  status    AttendanceStatus @default(PRESENT)
+  remarks   String?
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@index([projectId, classId, date])
+  @@index([projectId, studentId, date])
+}
+
+model TeacherAttendance {
+  id        String           @id @default(cuid())
+  projectId String
+  project   Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  teacherId String
+  teacher   Teacher          @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  date      DateTime         @db.Date
+  inTime    String?
+  outTime   String?
+  status    AttendanceStatus @default(PRESENT)
+  remarks   String?
+  createdAt DateTime         @default(now())
+
+  @@unique([projectId, teacherId, date])
+  @@index([projectId, date])
+}
+
+model StaffAttendance {
+  id        String           @id @default(cuid())
+  projectId String
+  project   Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  staffId   String
+  staff     Staff            @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  date      DateTime         @db.Date
+  inTime    String?
+  outTime   String?
+  status    AttendanceStatus @default(PRESENT)
+  remarks   String?
+  createdAt DateTime         @default(now())
+
+  @@unique([projectId, staffId, date])
+}
+
+model TimeSchedule {
+  id               String   @id @default(cuid())
+  projectId        String
+  project          Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  classId          String
+  class            Class    @relation(fields: [classId], references: [id], onDelete: Cascade)
+  houseId          String?
+  house            House?   @relation(fields: [houseId], references: [id], onDelete: SetNull)
+  inTime           String   @default("09:00")
+  outTime          String   @default("16:00")
+  lateTime         String?
+  absentTime       String?
+  exitStartTime    String?
+  allowEarlyLeave  Boolean  @default(false)
+  serviceCsv       String   @default("3")
+  absentPercentage Decimal? @db.Decimal(5, 2)
+  updatedAt        DateTime @updatedAt
+
+  @@unique([projectId, classId, houseId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Tenant — fees
+// ─────────────────────────────────────────────────────────────
+
+model FeeItem {
+  id            String    @id @default(cuid())
+  projectId     String
+  project       Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name          String
+  defaultAmount Decimal   @db.Decimal(12, 2)
+  category      String?
+  order         Int       @default(0)
+  isActive      Boolean   @default(true)
+  deletedAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  packageItems FeePackageItem[]
+  invoiceItems FeeInvoiceItem[]
+
+  @@unique([projectId, name])
+}
+
+model FeePackage {
+  id        String    @id @default(cuid())
+  projectId String
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  classId   String?
+  class     Class?    @relation(fields: [classId], references: [id], onDelete: SetNull)
+  name      String
+  amount    Decimal   @db.Decimal(12, 2)
+  isActive  Boolean   @default(true)
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  items    FeePackageItem[]
+  accounts StudentFeeAccount[]
+
+  @@index([projectId, classId])
+}
+
+model FeePackageItem {
+  id        String     @id @default(cuid())
+  projectId String
+  project   Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  packageId String
+  package   FeePackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  feeItemId String
+  feeItem   FeeItem    @relation(fields: [feeItemId], references: [id], onDelete: Restrict)
+  amount    Decimal    @db.Decimal(12, 2)
+  order     Int        @default(0)
+
+  @@unique([projectId, packageId, feeItemId])
+}
+
+model StudentFeeAccount {
+  id        String           @id @default(cuid())
+  projectId String
+  project   Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  studentId String           @unique
+  student   Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  packageId String?
+  package   FeePackage?      @relation(fields: [packageId], references: [id], onDelete: SetNull)
+  balance   Decimal          @default(0) @db.Decimal(12, 2)
+  status    FeeAccountStatus @default(DUE)
+  isLocked  Boolean          @default(false)
+  updatedAt DateTime         @updatedAt
+
+  @@unique([projectId, studentId])
+}
+
+model FeeInvoice {
+  id        String           @id @default(cuid())
+  projectId String
+  project   Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  number    String
+  studentId String
+  student   Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  classId   String
+  class     Class            @relation(fields: [classId], references: [id], onDelete: Restrict)
+  amount    Decimal          @db.Decimal(12, 2)
+  amountPaid Decimal         @default(0) @db.Decimal(12, 2)
+  billDate  DateTime         @default(now())
+  year      Int
+  month     Int
+  type      String?
+  status    FeeInvoiceStatus @default(DUE)
+  notes     String?
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  items        FeeInvoiceItem[]
+  transactions FeeTransaction[]
+  waivers      FeeWaiver[]
+
+  @@unique([projectId, number])
+  @@unique([projectId, studentId, year, month, type])
+  @@index([projectId, classId, year, month])
+  @@index([projectId, status])
+}
+
+model FeeInvoiceItem {
+  id          String     @id @default(cuid())
+  projectId   String
+  project     Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  invoiceId   String
+  invoice     FeeInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  feeItemId   String?
+  feeItem     FeeItem?   @relation(fields: [feeItemId], references: [id], onDelete: SetNull)
+  description String
+  amount      Decimal    @db.Decimal(12, 2)
+}
+
+model FeeTransaction {
+  id        String             @id @default(cuid())
+  projectId String
+  project   Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  invoiceId String?
+  invoice   FeeInvoice?        @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  studentId String
+  student   Student            @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  type      FeeTransactionType
+  amount    Decimal            @db.Decimal(12, 2)
+  date      DateTime           @default(now())
+  method    String?
+  reference String?
+  remarks   String?
+  createdAt DateTime           @default(now())
+
+  @@index([projectId, studentId, date])
+  @@index([projectId, invoiceId])
+}
+
+model FeeWaiver {
+  id         String      @id @default(cuid())
+  projectId  String
+  project    Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  studentId  String
+  student    Student     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  invoiceId  String?
+  invoice    FeeInvoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  amount     Decimal     @db.Decimal(12, 2)
+  reason     String
+  approvedBy String?
+  createdAt  DateTime    @default(now())
+
+  @@index([projectId, studentId])
+}
