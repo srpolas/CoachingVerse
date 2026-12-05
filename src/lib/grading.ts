@@ -79,7 +79,9 @@ export function calculateSubject(
 
   for (const component of config.components) {
     const raw = markByKey.get(component.key)?.marks ?? null;
-    const mark = raw ?? 0;
+    // Clamp to the component's paper total so a typo cannot inflate the result.
+    const mark =
+      raw == null ? 0 : Math.min(Math.max(raw, 0), component.totalMark);
 
     let converted = mark;
     if (

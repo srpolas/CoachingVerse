@@ -21,12 +21,43 @@ import { money } from "@/lib/utils";
 
 export const metadata = { title: "Attendance reports" };
 
+type PersonRow = {
+  id: string;
+  name: string;
+  code: string;
+  roll?: number;
+  houseName?: string;
+};
+
+type Counts = { present: number; absent: number; late: number; leave: number; total: number };
+
+const EMPTY: Counts = { present: 0, absent: 0, late: 0, leave: 0, total: 0 };
+
+function tally(records: Array<{ personId: string; status: string }>) {
+  const map = new Map<string, Counts>();
+  for (const record of records) {
+    const entry = { ...(map.get(record.personId) ?? EMPTY) };
+    entry.total += 1;
+    if (record.status === "PRESENT") entry.present += 1;
+    else if (record.status === "ABSENT") entry.absent += 1;
+    else if (record.status === "LATE") entry.late += 1;
+    else if (record.status === "LEAVE") entry.leave += 1;
+    map.set(record.personId, entry);
+  }
+  return map;
+}
+
 export default async function AttendanceReportsPage({
   params,
   searchParams,
 }: {
   params: Promise<{ project: string }>;
-  searchParams: Promise<{ classId?: string; from?: string; to?: string }>;
+  searchParams: Promise<{
+    classId?: string;
+    from?: string;
+    to?: string;
+    type?: string;
+  }>;
 }) {
   const slug = (await params).project;
   const now = new Date();
@@ -37,7 +68,10 @@ export default async function AttendanceReportsPage({
     classId = "",
     from = firstOfMonth,
     to = now.toISOString().slice(0, 10),
+    type = "STUDENT",
   } = await searchParams;
+  const reportType = ["STUDENT", "TEACHER", "STAFF"].includes(type) ? type : "STUDENT";
+
   const project = await getProjectBySlug(slug);
   if (!project) notFound();
   await requireTenantSession(project);
@@ -54,51 +88,75 @@ export default async function AttendanceReportsPage({
   const fromDate = new Date(`${from}T00:00:00`);
   const toDate = new Date(`${to}T23:59:59`);
 
-  const [students, records] = selectedClass
-    ? await Promise.all([
-        prisma.student.findMany({
-          where: {
-            projectId: project.id,
-            classId: selectedClass.id,
-            deletedAt: null,
-          },
-          include: { house: { select: { name: true } } },
-          orderBy: { roll: "asc" },
-        }),
-        prisma.attendance.findMany({
-          where: {
-            projectId: project.id,
-            classId: selectedClass.id,
-            subjectId: null,
-            date: { gte: fromDate, lte: toDate },
-          },
-          select: { studentId: true, status: true },
-        }),
-      ])
-    : [[], []];
+  let people: PersonRow[] = [];
+  let records: Array<{ personId: string; status: string }> = [];
 
-  const counts = new Map<
-    string,
-    { present: number; absent: number; late: number; leave: number; total: number }
-  >();
-  for (const record of records) {
-    const entry = counts.get(record.studentId) ?? {
-      present: 0,
-      absent: 0,
-      late: 0,
-      leave: 0,
-      total: 0,
-    };
-    entry.total += 1;
-    if (record.status === "PRESENT") entry.present += 1;
-    else if (record.status === "ABSENT") entry.absent += 1;
-    else if (record.status === "LATE") entry.late += 1;
-    else if (record.status === "LEAVE") entry.leave += 1;
-    counts.set(record.studentId, entry);
+  if (reportType === "STUDENT" && selectedClass) {
+    const [students, rows] = await Promise.all([
+      prisma.student.findMany({
+        where: { projectId: project.id, classId: selectedClass.id, deletedAt: null },
+        include: { house: { select: { name: true } } },
+        orderBy: { roll: "asc" },
+      }),
+      prisma.attendance.findMany({
+        where: {
+          projectId: project.id,
+          classId: selectedClass.id,
+          subjectId: null,
+          date: { gte: fromDate, lte: toDate },
+        },
+        select: { studentId: true, status: true },
+      }),
+    ]);
+    people = students.map((student) => ({
+      id: student.id,
+      name: student.name,
+      code: student.code,
+      roll: student.roll,
+      houseName: student.house.name,
+    }));
+    records = rows.map((row) => ({ personId: row.studentId, status: row.status }));
+  } else if (reportType === "TEACHER") {
+    const [teachers, rows] = await Promise.all([
+      prisma.teacher.findMany({
+        where: { projectId: project.id, deletedAt: null },
+        orderBy: { name: "asc" },
+      }),
+      prisma.teacherAttendance.findMany({
+        where: { projectId: project.id, date: { gte: fromDate, lte: toDate } },
+        select: { teacherId: true, status: true },
+      }),
+    ]);
+    people = teachers.map((teacher) => ({
+      id: teacher.id,
+      name: teacher.name,
+      code: teacher.code,
+    }));
+    records = rows.map((row) => ({ personId: row.teacherId, status: row.status }));
+  } else if (reportType === "STAFF") {
+    const [staff, rows] = await Promise.all([
+      prisma.staff.findMany({
+        where: { projectId: project.id, deletedAt: null },
+        orderBy: { name: "asc" },
+      }),
+      prisma.staffAttendance.findMany({
+        where: { projectId: project.id, date: { gte: fromDate, lte: toDate } },
+        select: { staffId: true, status: true },
+      }),
+    ]);
+    people = staff.map((member) => ({
+      id: member.id,
+      name: member.name,
+      code: member.code,
+    }));
+    records = rows.map((row) => ({ personId: row.staffId, status: row.status }));
   }
 
-  const collegiate = money(settings?.collegiatePct ?? 75);
-  const nonCollegiate = money(settings?.nonCollegiatePct ?? 60);
+  const counts = tally(records);
+  const collegiate = Number(settings?.collegiatePct ?? 75);
+  const nonCollegiate = Number(settings?.nonCollegiatePct ?? 60);
+
+  const needsClass = reportType === "STUDENT" && !selectedClass;
 
   return (
     <div className="space-y-6">
@@ -111,16 +169,26 @@ export default async function AttendanceReportsPage({
 
       <form method="get" className="no-print flex flex-wrap items-end gap-2">
         <div>
-          <label className="mb-1 block text-xs text-muted-foreground">Class</label>
-          <Select name="classId" defaultValue={classId} className="w-44">
-            <option value="">Select class</option>
-            {classes.map((cls) => (
-              <option key={cls.id} value={cls.id}>
-                {cls.name}
-              </option>
-            ))}
+          <label className="mb-1 block text-xs text-muted-foreground">Report</label>
+          <Select name="type" defaultValue={reportType} className="w-40">
+            <option value="STUDENT">Students</option>
+            <option value="TEACHER">Teachers</option>
+            <option value="STAFF">Staff</option>
           </Select>
         </div>
+        {reportType === "STUDENT" ? (
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">Class</label>
+            <Select name="classId" defaultValue={classId} className="w-44">
+              <option value="">Select class</option>
+              {classes.map((cls) => (
+                <option key={cls.id} value={cls.id}>
+                  {cls.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+        ) : null}
         <div>
           <label className="mb-1 block text-xs text-muted-foreground">From</label>
           <Input name="from" type="date" defaultValue={from} className="w-44" />
@@ -134,13 +202,26 @@ export default async function AttendanceReportsPage({
         </Button>
       </form>
 
-      {selectedClass ? (
+      {needsClass ? (
+        <p className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
+          Select a class to generate the attendance report.
+        </p>
+      ) : (
         <Table>
           <THead>
             <TR>
-              <TH>Roll</TH>
-              <TH>Student</TH>
-              <TH>Section</TH>
+              {reportType === "STUDENT" ? (
+                <>
+                  <TH>Roll</TH>
+                  <TH>Student</TH>
+                  <TH>Section</TH>
+                </>
+              ) : (
+                <>
+                  <TH>Code</TH>
+                  <TH>Name</TH>
+                </>
+              )}
               <TH>Present</TH>
               <TH>Late</TH>
               <TH>Leave</TH>
@@ -151,22 +232,17 @@ export default async function AttendanceReportsPage({
             </TR>
           </THead>
           <TBody>
-            {students.length === 0 ? (
-              <EmptyRow colSpan={10} message="No students in this class." />
+            {people.length === 0 ? (
+              <EmptyRow
+                colSpan={reportType === "STUDENT" ? 10 : 9}
+                message="No records for this selection."
+              />
             ) : (
-              students.map((student) => {
-                const entry = counts.get(student.id) ?? {
-                  present: 0,
-                  absent: 0,
-                  late: 0,
-                  leave: 0,
-                  total: 0,
-                };
+              people.map((person) => {
+                const entry = counts.get(person.id) ?? EMPTY;
                 const pct =
                   entry.total > 0
-                    ? Math.round(
-                        ((entry.present + entry.late) / entry.total) * 10000,
-                      ) / 100
+                    ? Math.round(((entry.present + entry.late) / entry.total) * 10000) / 100
                     : 0;
                 const status =
                   entry.total === 0
@@ -177,10 +253,19 @@ export default async function AttendanceReportsPage({
                         ? "Non-collegiate"
                         : "Discollegiate";
                 return (
-                  <TR key={student.id}>
-                    <TD>{student.roll}</TD>
-                    <TD className="font-medium">{student.name}</TD>
-                    <TD>{student.house.name}</TD>
+                  <TR key={person.id}>
+                    {reportType === "STUDENT" ? (
+                      <>
+                        <TD>{person.roll}</TD>
+                        <TD className="font-medium">{person.name}</TD>
+                        <TD>{person.houseName ?? "—"}</TD>
+                      </>
+                    ) : (
+                      <>
+                        <TD className="font-mono text-xs">{person.code}</TD>
+                        <TD className="font-medium">{person.name}</TD>
+                      </>
+                    )}
                     <TD>{entry.present}</TD>
                     <TD>{entry.late}</TD>
                     <TD>{entry.leave}</TD>
@@ -208,10 +293,6 @@ export default async function AttendanceReportsPage({
             )}
           </TBody>
         </Table>
-      ) : (
-        <p className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
-          Select a class to generate the attendance report.
-        </p>
       )}
     </div>
   );

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Pencil } from "lucide-react";
 import { PageHeader } from "@/components/ui/layout";
 import {
+  Badge,
   Card,
   CardContent,
   CardHeader,
@@ -13,7 +14,9 @@ import { ComponentsEditor } from "@/components/academic/components-editor";
 import { SubjectTeachersForm } from "@/components/academic/subject-teachers-form";
 import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
-import { requireTenantSession } from "@/lib/auth/guards";
+import { canUser, requireTenantSession } from "@/lib/auth/guards";
+import { recordedMarksByComponent } from "@/lib/academic-marks";
+import { groupLabel, subjectGroups } from "@/lib/academic";
 import { money } from "@/lib/utils";
 
 export default async function SubjectDetailPage({
@@ -24,13 +27,15 @@ export default async function SubjectDetailPage({
   const { project: slug, id } = await params;
   const project = await getProjectBySlug(slug);
   if (!project) notFound();
-  await requireTenantSession(project);
+  const session = await requireTenantSession(project);
+  const canEdit = await canUser(session, "Subjects", "edit");
 
-  const [subject, teachers] = await Promise.all([
+  const [subject, teachers, recorded] = await Promise.all([
     prisma.subject.findFirst({
       where: { id, projectId: project.id, deletedAt: null },
       include: {
         class: true,
+        bindSubject: { select: { id: true, name: true } },
         markingOptions: { orderBy: { order: "asc" } },
         subjectTeachers: { include: { teacher: true } },
         assignments: {
@@ -42,24 +47,45 @@ export default async function SubjectDetailPage({
       where: { projectId: project.id, deletedAt: null, status: true },
       orderBy: { name: "asc" },
     }),
+    recordedMarksByComponent(project.id, id),
   ]);
   if (!subject) notFound();
+
+  const groups = subjectGroups(subject);
 
   return (
     <div className="space-y-6">
       <PageHeader
         title={subject.name}
-        description={`${subject.class.name} · ${
-          subject.group.replace("_", " ").toLowerCase()
-        }${subject.code ? ` · ${subject.code}` : ""}`}
+        description={`${subject.code ? `${subject.code} · ` : ""}${subject.class.name} · order ${subject.numericalOrder}`}
         actions={
-          <Link href={`/subjects/${subject.id}/edit`}>
-            <Button variant="outline">
-              <Pencil className="h-4 w-4" /> Edit subject
-            </Button>
-          </Link>
+          canEdit ? (
+            <Link href={`/subjects/${subject.id}/edit`}>
+              <Button variant="outline">
+                <Pencil className="h-4 w-4" /> Edit subject
+              </Button>
+            </Link>
+          ) : null
         }
       />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge tone={subject.status ? "success" : "neutral"}>
+          {subject.status ? "Active" : "Inactive"}
+        </Badge>
+        {groups[0] === "COMMON" ? (
+          <Badge tone="outline">All groups</Badge>
+        ) : (
+          groups.map((group) => (
+            <Badge key={group} tone="info">
+              {groupLabel(group)}
+            </Badge>
+          ))
+        )}
+        {subject.bindSubject ? (
+          <Badge tone="info">Paired with {subject.bindSubject.name}</Badge>
+        ) : null}
+      </div>
 
       <div className="grid gap-6 xl:grid-cols-3">
         <div className="space-y-6 xl:col-span-2">
@@ -68,12 +94,14 @@ export default async function SubjectDetailPage({
               <CardTitle>Assessment components</CardTitle>
               <p className="text-sm text-muted-foreground">
                 Raw marks are converted to the subject total. Individual passing
-                uses each component&apos;s pass mark.
+                uses each component&apos;s pass mark. An inactive component is
+                skipped when the subject is added to a new exam.
               </p>
             </CardHeader>
             <CardContent>
               <ComponentsEditor
                 subjectId={subject.id}
+                recorded={recorded}
                 initial={subject.markingOptions.map((option) => ({
                   key: option.componentKey,
                   label: option.label,
@@ -82,10 +110,9 @@ export default async function SubjectDetailPage({
                   convertTo:
                     option.convertTo == null ? null : money(option.convertTo),
                   convertPass:
-                    option.convertPass == null
-                      ? null
-                      : money(option.convertPass),
+                    option.convertPass == null ? null : money(option.convertPass),
                   includeClassTest: option.includeClassTest,
+                  active: option.status,
                 }))}
               />
             </CardContent>
@@ -93,18 +120,26 @@ export default async function SubjectDetailPage({
 
           <Card>
             <CardHeader>
-              <CardTitle>Assigned teachers</CardTitle>
+              <CardTitle>Teachers in charge</CardTitle>
             </CardHeader>
             <CardContent>
-              <SubjectTeachersForm
-                subjectId={subject.id}
-                teachers={teachers.map((teacher) => ({
-                  id: teacher.id,
-                  name: teacher.name,
-                  code: teacher.code,
-                }))}
-                selectedIds={subject.subjectTeachers.map((st) => st.teacherId)}
-              />
+              {canEdit ? (
+                <SubjectTeachersForm
+                  subjectId={subject.id}
+                  teachers={teachers.map((teacher) => ({
+                    id: teacher.id,
+                    name: teacher.name,
+                    code: teacher.code,
+                  }))}
+                  selectedIds={subject.subjectTeachers.map((st) => st.teacherId)}
+                />
+              ) : (
+                <p className="text-sm">
+                  {subject.subjectTeachers
+                    .map((st) => st.teacher.name)
+                    .join(", ") || "No teachers assigned."}
+                </p>
+              )}
             </CardContent>
           </Card>
         </div>
@@ -117,10 +152,22 @@ export default async function SubjectDetailPage({
             <CardContent className="space-y-2 text-sm">
               <Row label="Class" value={subject.class.name} />
               <Row label="Code" value={subject.code ?? "—"} />
-              <Row label="Group" value={subject.group.replace("_", " ")} />
+              <Row
+                label="Group(s)"
+                value={
+                  groups[0] === "COMMON"
+                    ? "All groups"
+                    : groups.map(groupLabel).join(", ")
+                }
+              />
+              <Row label="Numerical order" value={String(subject.numericalOrder)} />
+              <Row
+                label="Paired subject"
+                value={subject.bindSubject?.name ?? "—"}
+              />
               <Row
                 label="Improvement fee"
-                value={money(subject.improveAmount).toFixed(2)}
+                value={`৳ ${money(subject.improveAmount).toFixed(2)}`}
               />
               <Row label="Status" value={subject.status ? "Active" : "Inactive"} />
             </CardContent>

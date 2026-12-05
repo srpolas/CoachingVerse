@@ -3,10 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
+import type { TenantSession } from "@/lib/auth/session";
 import { calculateSubject, type SubjectConfig } from "@/lib/grading";
 import {
   auditTenant,
   dateOnly,
+  decimal,
   errorMessage,
   int,
   optionalText,
@@ -78,7 +80,7 @@ export async function saveExam(
     });
     await auditTenant(session, "CREATE", "Exam", created.id, { name, code });
     revalidate(session.projectSlug, "exams");
-    newExamHref = `/exams/${created.id}`;
+    newExamHref = `/t/${session.projectSlug}/exams/${created.id}`;
   } catch (error) {
     return { error: errorMessage(error) };
   }
@@ -131,12 +133,26 @@ export async function saveExamSubject(
       where: { id: examId, projectId: session.projectId, deletedAt: null },
     });
     if (!exam) return { error: "Exam not found." };
+    // Inactive components are left out of new exam setups.
     const subject = await prisma.subject.findFirst({
       where: { id: subjectId, projectId: session.projectId, deletedAt: null },
-      include: { markingOptions: { orderBy: { order: "asc" } } },
+      include: {
+        markingOptions: { where: { status: true }, orderBy: { order: "asc" } },
+      },
     });
     if (!subject || subject.classId !== exam.classId) {
       return { error: "The subject does not belong to the exam's class." };
+    }
+    if (subject.markingOptions.length === 0) {
+      const defined = await prisma.subjectMarkingOption.count({
+        where: { projectId: session.projectId, subjectId },
+      });
+      if (defined > 0) {
+        return {
+          error:
+            "Every assessment component of this subject is inactive. Enable at least one on the subject page.",
+        };
+      }
     }
 
     const existing = await prisma.examSubject.findFirst({
@@ -209,8 +225,92 @@ export async function saveExamSubject(
   }
 }
 
-export async function deleteExamSubject(
+/**
+ * Edits an exam subject after it was added: full mark, pass rules and the
+ * component (mark distribution) rows. Replacing components keeps saved marks —
+ * their details are keyed by componentKey.
+ */
+export async function saveExamSubjectSettings(
   _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  try {
+    const session = await requireActionSession();
+    await requireActionPermission(session, "Exams", "edit");
+    const id = text(formData, "id");
+    const fullMark = decimal(formData, "fullMark");
+    const overallPassMark = decimal(formData, "overallPassMark");
+    const passingType = text(formData, "passingType") || "OVERALL";
+
+    if (!Number.isFinite(fullMark) || fullMark <= 0) {
+      return { error: "Full mark must be greater than zero." };
+    }
+    if (!Number.isFinite(overallPassMark) || overallPassMark < 0) {
+      return { error: "Pass mark cannot be negative." };
+    }
+    if (!["OVERALL", "INDIVIDUAL"].includes(passingType)) {
+      return { error: "Invalid passing type." };
+    }
+
+    const examSubject = await prisma.examSubject.findFirst({
+      where: { id, projectId: session.projectId },
+      include: { components: { orderBy: { order: "asc" } } },
+    });
+    if (!examSubject) return { error: "Exam subject not found." };
+
+    const optionalDecimal = (key: string): number | null => {
+      const raw = text(formData, key);
+      if (raw === "") return null;
+      const value = Number(raw);
+      return Number.isFinite(value) ? value : null;
+    };
+
+    const components = examSubject.components.map((component, index) => {
+      const prefix = `component.${component.componentKey}`;
+      const total = decimal(formData, `${prefix}.totalMark`, Number(component.totalMark));
+      const pass = decimal(formData, `${prefix}.passMark`, Number(component.passMark));
+      return {
+        projectId: session.projectId,
+        examSubjectId: id,
+        componentKey: component.componentKey,
+        label: text(formData, `${prefix}.label`) || component.label,
+        totalMark: Number.isFinite(total) && total >= 0 ? total : Number(component.totalMark),
+        passMark: Number.isFinite(pass) && pass >= 0 ? pass : Number(component.passMark),
+        convertTo: optionalDecimal(`${prefix}.convertTo`),
+        convertPass: optionalDecimal(`${prefix}.convertPass`),
+        includeClassTest: component.includeClassTest,
+        order: index,
+      };
+    });
+
+    await prisma.$transaction(async (tx) => {
+      await tx.examSubject.update({
+        where: { id },
+        data: {
+          fullMark,
+          overallPassMark,
+          passingType: passingType as "OVERALL" | "INDIVIDUAL",
+        },
+      });
+      await tx.examSubjectComponent.deleteMany({
+        where: { examSubjectId: id, projectId: session.projectId },
+      });
+      await tx.examSubjectComponent.createMany({ data: components });
+    });
+
+    await auditTenant(session, "UPDATE", "ExamSubject", id, {
+      fullMark,
+      overallPassMark,
+      passingType,
+    });
+    revalidate(session.projectSlug, `exams/${examSubject.examId}`);
+    return { success: "Subject settings saved." };
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+}
+
+export async function deleteExamSubject(  _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
   try {
@@ -245,6 +345,33 @@ type MarkRow = {
   marks: Record<string, number | null>;
 };
 
+/**
+ * Teachers may only touch marks for subjects assigned to them. Every other
+ * role relies on the module permission alone.
+ */
+async function assertTeacherOwnsSubject(
+  session: TenantSession,
+  subjectId: string,
+): Promise<string | null> {
+  if (session.role !== "TEACHER") return null;
+  const user = await prisma.user.findFirst({
+    where: { id: session.sub, projectId: session.projectId },
+    select: { teacherId: true },
+  });
+  if (!user?.teacherId) {
+    return "No teacher profile is linked to your account.";
+  }
+  const assignment = await prisma.subjectTeacher.findFirst({
+    where: {
+      projectId: session.projectId,
+      teacherId: user.teacherId,
+      subjectId,
+    },
+    select: { id: true },
+  });
+  return assignment ? null : "You can only enter marks for your own subjects.";
+}
+
 export async function saveMarks(
   _prev: FormState,
   formData: FormData,
@@ -254,6 +381,8 @@ export async function saveMarks(
     await requireActionPermission(session, "Marks", "edit");
     const examId = text(formData, "examId");
     const subjectId = text(formData, "subjectId");
+    const denied = await assertTeacherOwnsSubject(session, subjectId);
+    if (denied) return { error: denied };
     const raw = text(formData, "rows");
 
     let rows: MarkRow[];
@@ -310,9 +439,16 @@ export async function saveMarks(
     await prisma.$transaction(async (tx) => {
       for (const row of rows) {
         if (!valid.has(row.studentId)) continue;
-        const hasAny = Object.values(row.marks).some(
-          (value) => value != null && Number.isFinite(value),
-        );
+        // Clamp every component to its paper total before grading.
+        const sanitized: Record<string, number | null> = {};
+        for (const component of examSubject.components) {
+          const raw = row.marks[component.componentKey];
+          const value = raw == null ? NaN : Number(raw);
+          sanitized[component.componentKey] = Number.isFinite(value)
+            ? Math.min(Math.max(value, 0), Number(component.totalMark))
+            : null;
+        }
+        const hasAny = Object.values(sanitized).some((value) => value != null);
         const isAbsent = Boolean(row.isAbsent);
         if (!hasAny && !isAbsent) {
           await tx.examMark.deleteMany({
@@ -327,7 +463,7 @@ export async function saveMarks(
         }
         const result = calculateSubject(
           config,
-          Object.entries(row.marks).map(([key, marks]) => ({ key, marks })),
+          Object.entries(sanitized).map(([key, marks]) => ({ key, marks })),
           isAbsent,
         );
 
@@ -367,7 +503,7 @@ export async function saveMarks(
             examMarkId: mark.id,
             componentKey: component.componentKey,
             componentId: component.id,
-            marks: row.marks[component.componentKey] ?? null,
+            marks: sanitized[component.componentKey] ?? null,
             isAbsent,
           })),
         });
@@ -506,6 +642,8 @@ export async function saveClassTestMarks(
       },
     });
     if (!test) return { error: "Class test not found." };
+    const deniedTest = await assertTeacherOwnsSubject(session, test.subjectId);
+    if (deniedTest) return { error: deniedTest };
 
     const validStudents = await prisma.student.findMany({
       where: {
@@ -522,7 +660,10 @@ export async function saveClassTestMarks(
     await prisma.$transaction(async (tx) => {
       for (const row of rows) {
         if (!valid.has(row.studentId)) continue;
-        const marks = row.marks == null ? null : Number(row.marks);
+        const rawMarks = row.marks == null ? NaN : Number(row.marks);
+        const marks = Number.isFinite(rawMarks)
+          ? Math.min(Math.max(rawMarks, 0), Number(test.fullMark))
+          : null;
         if ((marks == null || Number.isNaN(marks)) && !row.isAbsent) {
           await tx.classTestMark.deleteMany({
             where: {
@@ -561,6 +702,163 @@ export async function saveClassTestMarks(
     });
     revalidate(session.projectSlug, "class-tests");
     return { success: `Saved ${saved} mark(s).` };
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+}
+
+/**
+ * Carries class-test averages into the main exam. Each student's mean
+ * percentage across the class tests for this subject is scaled by `percent`
+ * and written into the components flagged "include class test"; other
+ * components keep their entered marks, then the subject is regraded.
+ */
+export async function applyClassTestMarks(
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  try {
+    const session = await requireActionSession();
+    await requireActionPermission(session, "Marks", "edit");
+    const examId = text(formData, "examId");
+    const subjectId = text(formData, "subjectId");
+    const percent = decimal(formData, "percent", 100);
+
+    const deniedCarry = await assertTeacherOwnsSubject(session, subjectId);
+    if (deniedCarry) return { error: deniedCarry };
+
+    if (!Number.isFinite(percent) || percent <= 0 || percent > 100) {
+      return { error: "Percent must be between 1 and 100." };
+    }
+    const exam = await prisma.exam.findFirst({
+      where: { id: examId, projectId: session.projectId, deletedAt: null },
+    });
+    if (!exam) return { error: "Exam not found." };
+
+    const examSubject = await prisma.examSubject.findFirst({
+      where: { projectId: session.projectId, examId, subjectId },
+      include: { components: { orderBy: { order: "asc" } } },
+    });
+    if (!examSubject) return { error: "Subject is not part of this exam." };
+    const carryComponents = examSubject.components.filter(
+      (component) => component.includeClassTest,
+    );
+    if (carryComponents.length === 0) {
+      return { error: "No component is flagged to include class test marks." };
+    }
+
+    const tests = await prisma.classTestExam.findMany({
+      where: {
+        projectId: session.projectId,
+        subjectId,
+        classId: exam.classId,
+        deletedAt: null,
+      },
+      include: { marks: true },
+    });
+    const totals = new Map<string, { sum: number; count: number }>();
+    for (const test of tests) {
+      const fullMark = Number(test.fullMark);
+      if (fullMark <= 0) continue;
+      for (const mark of test.marks) {
+        if (mark.isAbsent) continue;
+        const entry = totals.get(mark.studentId) ?? { sum: 0, count: 0 };
+        entry.sum += (Number(mark.marks) / fullMark) * 100;
+        entry.count += 1;
+        totals.set(mark.studentId, entry);
+      }
+    }
+    if (totals.size === 0) {
+      return { error: "No class-test marks found for this subject." };
+    }
+
+    const existingMarks = await prisma.examMark.findMany({
+      where: { projectId: session.projectId, examId, subjectId },
+      include: { details: true },
+    });
+    const existingByStudent = new Map(existingMarks.map((mark) => [mark.studentId, mark]));
+
+    const config: SubjectConfig = {
+      fullMark: Number(examSubject.fullMark),
+      overallPassMark: Number(examSubject.overallPassMark),
+      passingType: examSubject.passingType,
+      components: examSubject.components.map((component) => ({
+        key: component.componentKey,
+        totalMark: Number(component.totalMark),
+        passMark: Number(component.passMark),
+        convertTo: component.convertTo == null ? null : Number(component.convertTo),
+      })),
+    };
+
+    let updated = 0;
+    await prisma.$transaction(async (tx) => {
+      for (const [studentId, total] of totals) {
+        const average = total.sum / total.count;
+        const scaled = (average * percent) / 100;
+        const existing = existingByStudent.get(studentId);
+        const existingByKey = new Map(
+          (existing?.details ?? []).map((detail) => [detail.componentKey, detail.marks]),
+        );
+        const marks: Record<string, number | null> = {};
+        for (const component of examSubject.components) {
+          marks[component.componentKey] = component.includeClassTest
+            ? Math.round(Number(component.totalMark) * (scaled / 100) * 100) / 100
+            : existingByKey.has(component.componentKey)
+              ? Number(existingByKey.get(component.componentKey))
+              : null;
+        }
+        const result = calculateSubject(
+          config,
+          Object.entries(marks).map(([key, value]) => ({ key, marks: value })),
+          false,
+        );
+        const mark = await tx.examMark.upsert({
+          where: {
+            projectId_examId_studentId_subjectId: {
+              projectId: session.projectId,
+              examId,
+              studentId,
+              subjectId,
+            },
+          },
+          create: {
+            projectId: session.projectId,
+            examId,
+            studentId,
+            subjectId,
+            totalMark: result.totalMark,
+            grade: result.grade,
+            gradePoint: result.gradePoint,
+          },
+          update: {
+            totalMark: result.totalMark,
+            grade: result.grade,
+            gradePoint: result.gradePoint,
+          },
+        });
+        await tx.examMarkDetail.deleteMany({
+          where: { projectId: session.projectId, examMarkId: mark.id },
+        });
+        await tx.examMarkDetail.createMany({
+          data: examSubject.components.map((component) => ({
+            projectId: session.projectId,
+            examMarkId: mark.id,
+            componentKey: component.componentKey,
+            componentId: component.id,
+            marks: marks[component.componentKey],
+          })),
+        });
+        updated += 1;
+      }
+    });
+
+    await auditTenant(session, "APPLY_CLASS_TEST", "ExamMark", `${examId}:${subjectId}`, {
+      updated,
+      percent,
+    });
+    revalidate(session.projectSlug, "marks");
+    revalidate(session.projectSlug, "results");
+    return { success: `Class-test marks applied to ${updated} student(s).` };
   } catch (error) {
     return { error: errorMessage(error) };
   }

@@ -5,6 +5,9 @@ import { saveHouse } from "@/server/actions/academic";
 import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
+import { houseFormFields } from "@/lib/academic-forms";
+
+export const metadata = { title: "Edit section" };
 
 export default async function EditHousePage({
   params,
@@ -39,64 +42,19 @@ export default async function EditHousePage({
         cancelHref="/houses"
         submitLabel="Save section"
         hidden={{ id: house.id }}
-        fields={[
+        fields={houseFormFields(
           {
-            name: "classId",
-            label: "Class",
-            type: "select",
-            required: true,
-            defaultValue: house.classId,
-            options: classes.map((cls) => ({ value: cls.id, label: cls.name })),
+            classId: house.classId,
+            code: house.code,
+            name: house.name,
+            nickName: house.nickName,
+            teacherId: house.teacherId,
+            shift: house.shift,
+            order: house.order,
+            status: house.status,
           },
-          {
-            name: "code",
-            label: "Code",
-            required: true,
-            defaultValue: house.code,
-          },
-          {
-            name: "name",
-            label: "Section name",
-            required: true,
-            defaultValue: house.name,
-          },
-          {
-            name: "teacherId",
-            label: "Section in-charge",
-            type: "select",
-            defaultValue: house.teacherId ?? "",
-            options: [
-              { value: "", label: "Not assigned" },
-              ...teachers.map((teacher) => ({
-                value: teacher.id,
-                label: `${teacher.name} (${teacher.code})`,
-              })),
-            ],
-          },
-          {
-            name: "shift",
-            label: "Shift",
-            type: "select",
-            defaultValue: house.shift,
-            options: [
-              { value: "MORNING", label: "Morning" },
-              { value: "DAY", label: "Day" },
-              { value: "EVENING", label: "Evening" },
-            ],
-          },
-          {
-            name: "order",
-            label: "Order",
-            type: "number",
-            defaultValue: house.order,
-          },
-          {
-            name: "status",
-            label: "Active",
-            type: "checkbox",
-            defaultValue: house.status,
-          },
-        ]}
+          { classes, teachers },
+        )}
       />
     </div>
   );

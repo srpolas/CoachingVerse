@@ -6,6 +6,7 @@ import {
   auditTenant,
   dateOnly,
   errorMessage,
+  optionalText,
   requireActionPermission,
   requireActionSession,
   text,
@@ -52,6 +53,11 @@ export async function saveDigitalAttendance(
       select: { id: true, houseId: true },
     });
     const houseMap = new Map(students.map((student) => [student.id, student.houseId]));
+    // Only replace the students that were actually submitted. Deleting the whole
+    // class would wipe other sections when the sheet is filtered by section.
+    const submittedIds = rows
+      .filter((row) => houseMap.has(row.studentId))
+      .map((row) => row.studentId);
 
     await prisma.$transaction(async (tx) => {
       await tx.attendance.deleteMany({
@@ -60,6 +66,7 @@ export async function saveDigitalAttendance(
           classId,
           date,
           subjectId: null,
+          studentId: { in: submittedIds },
         },
       });
       await tx.attendance.createMany({
@@ -151,8 +158,113 @@ export async function saveTeacherAttendance(
   }
 }
 
-export async function saveStaffAttendance(
+/**
+ * Pulls biometric punches for one date from the tenant's attendance machine API
+ * and writes student attendance. The adapter contract is documented in the
+ * settings page: POST { date, classId } → { punches: [{ code, status }] }.
+ */
+export async function syncMachineAttendance(
   _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  try {
+    const session = await requireActionSession();
+    await requireActionPermission(session, "Attendance", "edit");
+    const date = dateOnly(formData, "date");
+    const classId = optionalText(formData, "classId");
+    if (!date) return { error: "Choose a date." };
+
+    const setting = await prisma.projectSetting.findUnique({
+      where: { projectId: session.projectId },
+    });
+    const url = process.env.ATTENDANCE_API_URL ?? setting?.attendanceApiUrl;
+    const key = process.env.ATTENDANCE_API_KEY ?? setting?.attendanceApiKey;
+    if (!url) {
+      return { error: "Attendance machine API is not configured in Settings." };
+    }
+
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${key ?? ""}`,
+      },
+      body: JSON.stringify({
+        date: date.toISOString().slice(0, 10),
+        ...(classId ? { classId } : {}),
+      }),
+    });
+    if (!response.ok) {
+      return { error: `Attendance API returned HTTP ${response.status}.` };
+    }
+
+    const payload = (await response.json()) as
+      | { punches?: Array<{ code?: string; status?: string }> }
+      | Array<{ code?: string; status?: string }>;
+    const punches = Array.isArray(payload)
+      ? payload
+      : Array.isArray(payload.punches)
+        ? payload.punches
+        : [];
+    const codes = punches.map((punch) => String(punch.code ?? "")).filter(Boolean);
+    if (codes.length === 0) {
+      return { error: "The machine returned no punches for this date." };
+    }
+
+    const students = await prisma.student.findMany({
+      where: {
+        projectId: session.projectId,
+        code: { in: codes },
+        deletedAt: null,
+        ...(classId ? { classId } : {}),
+      },
+      select: { id: true, code: true, houseId: true, classId: true },
+    });
+    const byCode = new Map(students.map((student) => [student.code, student]));
+
+    let marked = 0;
+    await prisma.$transaction(async (tx) => {
+      for (const punch of punches) {
+        const student = byCode.get(String(punch.code ?? ""));
+        if (!student) continue;
+        const status = STATUSES.includes(punch.status as Status)
+          ? (punch.status as Status)
+          : "PRESENT";
+        await tx.attendance.deleteMany({
+          where: {
+            projectId: session.projectId,
+            studentId: student.id,
+            date,
+            subjectId: null,
+          },
+        });
+        await tx.attendance.create({
+          data: {
+            projectId: session.projectId,
+            studentId: student.id,
+            classId: student.classId,
+            houseId: student.houseId,
+            date,
+            status,
+          },
+        });
+        marked += 1;
+      }
+    });
+
+    await auditTenant(session, "SYNC_MACHINE", "Attendance", classId, {
+      date: date.toISOString().slice(0, 10),
+      marked,
+    });
+    revalidatePath(`/t/${session.projectSlug}/attendance`);
+    revalidatePath(`/t/${session.projectSlug}/attendance/digital`);
+    return { success: `Marked ${marked} student(s) from the machine.` };
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+}
+
+export async function saveStaffAttendance(  _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
   try {

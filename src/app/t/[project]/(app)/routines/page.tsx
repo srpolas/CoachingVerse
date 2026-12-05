@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import Link from "next/link";
 import { PageHeader } from "@/components/ui/layout";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
@@ -62,6 +63,13 @@ export default async function RoutinesPage({
       <PageHeader
         title="Exam routines"
         description="Subject dates, times and rooms for an exam."
+        actions={
+          selectedExam ? (
+            <Link href={`/routines/print?examId=${selectedExam.id}`}>
+              <Button variant="outline">Print routine</Button>
+            </Link>
+          ) : undefined
+        }
       />
       <form method="get" className="flex flex-wrap items-center gap-2">
         <Select name="examId" defaultValue={examId} className="w-72">

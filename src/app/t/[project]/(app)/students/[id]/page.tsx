@@ -38,6 +38,7 @@ export default async function StudentDetailPage({
       house: true,
       subjects: { include: { subject: true } },
       feeAccount: { include: { package: true } },
+      user: { select: { email: true, status: true, role: true } },
     },
   });
   if (!student) notFound();
@@ -48,7 +49,7 @@ export default async function StudentDetailPage({
       classId: student.classId,
       deletedAt: null,
     },
-    orderBy: { name: "asc" },
+    orderBy: [{ numericalOrder: "asc" }, { name: "asc" }],
   });
 
   return (
@@ -119,6 +120,63 @@ export default async function StudentDetailPage({
 
           <Card>
             <CardHeader>
+              <CardTitle>Full profile</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-6 lg:grid-cols-2">
+              <Section title="Personal & academic">
+                <Row label="Name (Bangla)" value={student.nameBangla} />
+                <Row label="Nickname" value={student.nickName} />
+                <Row label="Email" value={student.email} />
+                <Row label="Previous institute" value={student.previousInstituteName} />
+                <Row label="Class registration" value={student.classRegistrationNumber} />
+                <Row label="Board registration" value={student.boardRegistration} />
+                <Row label="Board roll" value={student.boardRoll} />
+                <Row
+                  label="Family yearly income"
+                  value={
+                    student.familyYearlyIncome == null
+                      ? null
+                      : String(money(student.familyYearlyIncome))
+                  }
+                />
+              </Section>
+              <Section title="Parents">
+                <Row label="Father (Bangla)" value={student.fatherNameBangla} />
+                <Row label="Father NID" value={student.fatherNid} />
+                <Row label="Father occupation" value={student.fatherOccupation} />
+                <Row label="Father mobile" value={student.fatherMobile} />
+                <Row label="Mother (Bangla)" value={student.motherNameBangla} />
+                <Row label="Mother NID" value={student.motherNid} />
+                <Row label="Mother occupation" value={student.motherOccupation} />
+                <Row label="Mother mobile" value={student.motherMobile} />
+              </Section>
+              <Section title="Public exam">
+                <Row label="Exam" value={student.publicExamName} />
+                <Row label="Group" value={student.publicExamGroup} />
+                <Row label="Roll" value={student.publicExamRoll} />
+                <Row label="Registration" value={student.publicExamRegistration} />
+                <Row label="Session" value={student.publicExamSession} />
+                <Row label="Passing year" value={student.publicExamPassingYear} />
+                <Row label="GPA" value={student.publicExamGpa} />
+                <Row label="Grade" value={student.publicExamGrade} />
+              </Section>
+              <Section title="Addresses">
+                <Row label="Present village" value={student.presentVillage} />
+                <Row label="Present post office" value={student.presentPostOffice} />
+                <Row label="Present thana" value={student.presentThana} />
+                <Row label="Present district" value={student.presentDistrict} />
+                <Row label="Present holding" value={student.presentHoldingNumber} />
+                <Row label="Permanent village" value={student.permanentVillage} />
+                <Row label="Permanent post office" value={student.permanentPostOffice} />
+                <Row label="Permanent thana" value={student.permanentThana} />
+                <Row label="Permanent district" value={student.permanentDistrict} />
+                <Row label="Permanent holding" value={student.permanentHoldingNumber} />
+              </Section>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
               <CardTitle>Subjects</CardTitle>
               <p className="text-sm text-muted-foreground">
                 The fourth subject improves GPA above 2.00 and is excluded from
@@ -144,6 +202,24 @@ export default async function StudentDetailPage({
         </div>
 
         <div className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>Portal account</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2 text-sm">
+              <Row label="Username" value={student.user?.email ?? "Not created"} />
+              <Row label="Role" value={student.user?.role ?? "—"} />
+              <Row
+                label="Status"
+                value={student.user ? (student.user.status ? "Active" : "Disabled") : "—"}
+              />
+              <p className="text-xs text-muted-foreground">
+                The initial password is the guardian mobile number. The student
+                changes it after signing in.
+              </p>
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader>
               <CardTitle>Fee account</CardTitle>
@@ -225,6 +301,17 @@ function Row({ label, value }: { label: string; value: string | null | undefined
     <div className="flex justify-between gap-3 border-b border-border py-1.5 last:border-0">
       <span className="text-muted-foreground">{label}</span>
       <span className="text-right font-medium">{value || "—"}</span>
+    </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-2 text-sm">
+      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        {title}
+      </p>
+      {children}
     </div>
   );
 }

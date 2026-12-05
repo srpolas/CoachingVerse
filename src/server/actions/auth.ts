@@ -3,15 +3,15 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { verifyPassword } from "@/lib/passwords";
+import { hashPassword, passwordProblem, verifyPassword } from "@/lib/passwords";
 import {
   clearSessionCookie,
   setSessionCookie,
 } from "@/lib/auth/session";
-import { tenantLoginPath } from "@/lib/auth/guards";
+import { getTenantSession, tenantLoginPath } from "@/lib/auth/guards";
 import { getProjectBySlug } from "@/lib/tenant";
 
-export type LoginState = { error?: string } | null;
+export type LoginState = { error?: string; success?: string } | null;
 
 function text(formData: FormData, key: string): string {
   return String(formData.get(key) ?? "").trim();
@@ -117,4 +117,47 @@ export async function tenantLogout(formData: FormData): Promise<void> {
   const slug = String(formData.get("slug") ?? "");
   await clearSessionCookie("tenant");
   redirect(slug ? `/t/${slug}/login` : "/login");
+}
+
+/** Lets a signed-in tenant user rotate their own password. */
+export async function changePassword(
+  _prev: LoginState,
+  formData: FormData,
+): Promise<LoginState> {
+  const session = await getTenantSession();
+  if (!session) return { error: "Your session expired. Please sign in again." };
+
+  const current = String(formData.get("current") ?? "");
+  const next = String(formData.get("next") ?? "");
+  const confirm = String(formData.get("confirm") ?? "");
+
+  if (!current || !next) return { error: "Fill in both password fields." };
+  if (next !== confirm) return { error: "The new passwords do not match." };
+  const problem = passwordProblem(next);
+  if (problem) return { error: problem };
+
+  const user = await prisma.user.findFirst({
+    where: { id: session.sub, projectId: session.projectId },
+    select: { id: true, passwordHash: true },
+  });
+  if (!user) return { error: "Account not found." };
+  if (!(await verifyPassword(current, user.passwordHash))) {
+    return { error: "Your current password is incorrect." };
+  }
+
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { passwordHash: await hashPassword(next) },
+  });
+  await prisma.auditLog.create({
+    data: {
+      projectId: session.projectId,
+      userId: session.sub,
+      userEmail: session.email,
+      action: "CHANGE_PASSWORD",
+      entity: "User",
+      entityId: user.id,
+    },
+  });
+  return { success: "Password updated." };
 }

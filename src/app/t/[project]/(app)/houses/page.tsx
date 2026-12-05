@@ -14,10 +14,11 @@ import {
   Table,
 } from "@/components/ui/table";
 import { ConfirmForm } from "@/components/forms/confirm-form";
+import { OrderCell } from "@/components/academic/order-cell";
 import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
-import { requireTenantSession } from "@/lib/auth/guards";
-import { deleteHouse } from "@/server/actions/academic";
+import { canUser, requireTenantSession } from "@/lib/auth/guards";
+import { deleteHouse, setAcademicStatus } from "@/server/actions/academic";
 
 export const metadata = { title: "Sections" };
 
@@ -32,7 +33,12 @@ export default async function HousesPage({
   const { classId = "" } = await searchParams;
   const project = await getProjectBySlug(slug);
   if (!project) notFound();
-  await requireTenantSession(project);
+  const session = await requireTenantSession(project);
+  const [canAdd, canEdit, canDelete] = await Promise.all([
+    canUser(session, "Classes", "add"),
+    canUser(session, "Classes", "edit"),
+    canUser(session, "Classes", "delete"),
+  ]);
 
   const [classes, houses] = await Promise.all([
     prisma.class.findMany({
@@ -45,7 +51,11 @@ export default async function HousesPage({
         deletedAt: null,
         ...(classId ? { classId } : {}),
       },
-      orderBy: [{ classId: "asc" }, { order: "asc" }],
+      orderBy: [
+        { class: { numericalOrder: "asc" } },
+        { order: "asc" },
+        { name: "asc" },
+      ],
       include: {
         class: { select: { name: true } },
         teacher: { select: { name: true } },
@@ -58,13 +68,15 @@ export default async function HousesPage({
     <div className="space-y-6">
       <PageHeader
         title="Sections"
-        description="Sections (houses) belong to a class and hold students."
+        description="Sections belong to a class and hold students. Change the numerical order in place — press Enter or click outside the box to save."
         actions={
-          <Link href="/houses/new">
-            <Button>
-              <Plus className="h-4 w-4" /> Add section
-            </Button>
-          </Link>
+          canAdd ? (
+            <Link href="/houses/new">
+              <Button>
+                <Plus className="h-4 w-4" /> Add section
+              </Button>
+            </Link>
+          ) : null
         }
       />
       <form method="get" className="flex items-center gap-2">
@@ -72,6 +84,7 @@ export default async function HousesPage({
           name="classId"
           defaultValue={classId}
           className="h-10 rounded-lg border border-input bg-background px-3 text-sm"
+          aria-label="Filter by class"
         >
           <option value="">All classes</option>
           {classes.map((cls) => (
@@ -87,11 +100,13 @@ export default async function HousesPage({
       <Table>
         <THead>
           <TR>
+            <TH>Sl</TH>
             <TH>Code</TH>
             <TH>Name</TH>
             <TH>Class</TH>
-            <TH>Shift</TH>
+            <TH>Numerical number</TH>
             <TH>In-charge</TH>
+            <TH>Shift</TH>
             <TH>Students</TH>
             <TH>Status</TH>
             <TH />
@@ -99,15 +114,37 @@ export default async function HousesPage({
         </THead>
         <TBody>
           {houses.length === 0 ? (
-            <EmptyRow colSpan={8} message="No sections yet." />
+            <EmptyRow colSpan={10} message="No sections yet." />
           ) : (
-            houses.map((house) => (
+            houses.map((house, index) => (
               <TR key={house.id}>
+                <TD className="text-muted-foreground">{index + 1}</TD>
                 <TD className="font-medium">{house.code}</TD>
-                <TD>{house.name}</TD>
+                <TD>
+                  {house.name}
+                  {house.nickName ? (
+                    <span className="ml-2 text-xs text-muted-foreground">
+                      “{house.nickName}”
+                    </span>
+                  ) : null}
+                </TD>
                 <TD>{house.class.name}</TD>
-                <TD>{house.shift}</TD>
+                <TD>
+                  <OrderCell
+                    entity="house"
+                    id={house.id}
+                    value={house.order}
+                    canEdit={canEdit}
+                  />
+                </TD>
                 <TD>{house.teacher?.name ?? "—"}</TD>
+                <TD>
+                  {house.shift === "MORNING"
+                    ? "Morning"
+                    : house.shift === "EVENING"
+                      ? "Evening"
+                      : "Day"}
+                </TD>
                 <TD>{house._count.students}</TD>
                 <TD>
                   <Badge tone={house.status ? "success" : "neutral"}>
@@ -116,20 +153,38 @@ export default async function HousesPage({
                 </TD>
                 <TD>
                   <div className="flex items-center justify-end gap-3">
-                    <Link
-                      href={`/houses/${house.id}/edit`}
-                      className="text-sm font-medium text-primary hover:underline"
-                    >
-                      Edit
-                    </Link>
-                    <ConfirmForm
-                      action={deleteHouse}
-                      hidden={{ id: house.id }}
-                      confirmText={`Delete section ${house.name}?`}
-                      variant="ghost"
-                    >
-                      Delete
-                    </ConfirmForm>
+                    {canEdit ? (
+                      <>
+                        <ConfirmForm
+                          action={setAcademicStatus}
+                          hidden={{
+                            entity: "house",
+                            id: house.id,
+                            status: house.status ? "false" : "true",
+                          }}
+                          variant="ghost"
+                          title={house.status ? "Deactivate" : "Activate"}
+                        >
+                          {house.status ? "Deactivate" : "Activate"}
+                        </ConfirmForm>
+                        <Link
+                          href={`/houses/${house.id}/edit`}
+                          className="text-sm font-medium text-primary hover:underline"
+                        >
+                          Edit
+                        </Link>
+                      </>
+                    ) : null}
+                    {canDelete ? (
+                      <ConfirmForm
+                        action={deleteHouse}
+                        hidden={{ id: house.id }}
+                        confirmText={`Delete section ${house.name}?`}
+                        variant="ghost"
+                      >
+                        Delete
+                      </ConfirmForm>
+                    ) : null}
                   </div>
                 </TD>
               </TR>

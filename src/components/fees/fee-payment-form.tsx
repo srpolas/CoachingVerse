@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { CheckCircle2, Loader2 } from "lucide-react";
+import { useActionFormSync } from "@/components/forms/use-action-form-sync";
 import { recordFeePayment } from "@/server/actions/fees";
 import type { FormState } from "@/components/forms/record-form";
 import { formatCurrency } from "@/lib/utils";
@@ -20,6 +21,10 @@ export function FeePaymentForm({
     recordFeePayment,
     null,
   );
+  // React resets the form after the action finishes; put back the values the
+  // user typed on a rejected save and keep controlled fields in step with state.
+  const formRef = useRef<HTMLFormElement>(null);
+  const rememberValues = useActionFormSync(formRef, state);
   const [amount, setAmount] = useState(balance > 0 ? balance.toFixed(2) : "0");
 
   if (balance <= 0) {
@@ -31,7 +36,7 @@ export function FeePaymentForm({
   }
 
   return (
-    <form action={action} className="space-y-4">
+    <form ref={formRef} onSubmit={rememberValues} action={action} className="space-y-4">
       <input type="hidden" name="invoiceId" value={invoiceId} />
       {state?.error ? (
         <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{state.error}</p>

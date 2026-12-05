@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 import { PageHeader } from "@/components/ui/layout";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -13,7 +14,11 @@ import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
 import { getQuotaUsage } from "@/lib/quota";
-import { saveOrgSettings } from "@/server/actions/settings";
+import {
+  generatePartnerApiKey,
+  importStudentsCsv,
+  saveOrgSettings,
+} from "@/server/actions/settings";
 import { money } from "@/lib/utils";
 
 export const metadata = { title: "Settings" };
@@ -127,6 +132,35 @@ export default async function SettingsPage({
               { name: "header", label: "Upload report header", type: "file", fullWidth: true },
               { name: "signature", label: "Upload signature", type: "file", fullWidth: true },
               { name: "seal", label: "Upload seal", type: "file", fullWidth: true },
+              {
+                name: "smsApiUrl",
+                label: "SMS gateway URL",
+                fullWidth: true,
+                defaultValue: settings?.smsApiUrl ?? "",
+              },
+              {
+                name: "smsApiKey",
+                label: "SMS gateway key",
+                fullWidth: true,
+                defaultValue: settings?.smsApiKey ?? "",
+              },
+              {
+                name: "smsSenderId",
+                label: "SMS sender ID",
+                defaultValue: settings?.smsSenderId ?? "",
+              },
+              {
+                name: "attendanceApiUrl",
+                label: "Attendance machine API URL",
+                fullWidth: true,
+                defaultValue: settings?.attendanceApiUrl ?? "",
+              },
+              {
+                name: "attendanceApiKey",
+                label: "Attendance machine API key",
+                fullWidth: true,
+                defaultValue: settings?.attendanceApiKey ?? "",
+              },
             ]}
             intro={
               <p className="text-sm text-muted-foreground">
@@ -136,6 +170,87 @@ export default async function SettingsPage({
               </p>
             }
           />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Data &amp; integrations</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            Backup, CSV import/export and the partner API key.
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          <div className="space-y-2">
+            <p className="text-sm font-medium">Partner API key</p>
+            <p className="font-mono text-xs text-muted-foreground">
+              {settings?.partnerApiKey
+                ? `cv_…${settings.partnerApiKey.slice(-6)}`
+                : "Not generated yet"}
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <form action={generatePartnerApiKey}>
+                <Button type="submit" variant="outline">
+                  {settings?.partnerApiKey ? "Rotate key" : "Generate key"}
+                </Button>
+              </form>
+              <Link
+                href="/portal/api-docs"
+                className="text-sm font-medium text-primary hover:underline"
+              >
+                API documentation
+              </Link>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Rotating the key invalidates the previous one immediately.
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-sm font-medium">Backup &amp; export</p>
+            <div className="flex flex-wrap gap-3 text-sm">
+              <a
+                href="/api/tenant/backup"
+                className="rounded-lg border border-border bg-background px-3 py-2 font-medium hover:bg-muted"
+              >
+                Download JSON backup
+              </a>
+              {[
+                ["students", "Students CSV"],
+                ["teachers", "Teachers CSV"],
+                ["staffs", "Staff CSV"],
+              ].map(([kind, label]) => (
+                <a
+                  key={kind}
+                  href={`/api/tenant/export?kind=${kind}`}
+                  className="rounded-lg border border-border bg-background px-3 py-2 font-medium hover:bg-muted"
+                >
+                  {label}
+                </a>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-sm font-medium">Import students from CSV</p>
+            <RecordForm
+              action={importStudentsCsv}
+              submitLabel="Import students"
+              fields={[
+                {
+                  name: "file",
+                  label: "CSV file",
+                  type: "file",
+                  accept: ".csv,text/csv",
+                  required: true,
+                },
+              ]}
+            />
+            <p className="text-xs text-muted-foreground">
+              Headers: name, code, roll, class, section, guardianName,
+              guardianMobile, mobile. Existing codes are skipped.
+            </p>
+          </div>
         </CardContent>
       </Card>
     </div>

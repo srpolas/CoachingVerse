@@ -1,11 +1,12 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useRef } from "react";
 import Link from "next/link";
 import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
+import { useActionFormSync } from "@/components/forms/use-action-form-sync";
 import { cn } from "@/lib/utils";
 
 export type FormState = { error?: string; success?: string } | null;
@@ -55,9 +56,20 @@ export function RecordForm({
     action,
     null,
   );
+  // React resets the form after the action finishes; put back the values the
+  // user typed on a rejected save and keep controlled fields in step with state.
+  const formRef = useRef<HTMLFormElement>(null);
+  const rememberValues = useActionFormSync(formRef, state, {
+    clearOnSuccess: !hidden?.id,
+  });
 
   return (
-    <form action={formAction} className="max-w-4xl space-y-5">
+    <form
+      ref={formRef}
+      action={formAction}
+      onSubmit={rememberValues}
+      className="max-w-4xl space-y-5"
+    >
       {hidden
         ? Object.entries(hidden).map(([key, value]) => (
             <input key={key} type="hidden" name={key} value={value} />

@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { CheckCircle2, Loader2, ShieldCheck } from "lucide-react";
+import { useActionFormSync } from "@/components/forms/use-action-form-sync";
 import { savePermissions } from "@/server/actions/users";
 import type { FormState } from "@/components/forms/record-form";
 import { Button } from "@/components/ui/button";
@@ -30,6 +31,10 @@ export function PermissionMatrix({
     savePermissions,
     null,
   );
+  // React resets the form after the action finishes; put back the values the
+  // user typed on a rejected save and keep controlled fields in step with state.
+  const formRef = useRef<HTMLFormElement>(null);
+  const rememberValues = useActionFormSync(formRef, state);
   const [rows, setRows] = useState(initial);
 
 type BoolKey = "canView" | "canAdd" | "canEdit" | "canDelete";
@@ -60,7 +65,7 @@ type BoolKey = "canView" | "canAdd" | "canEdit" | "canDelete";
   const groups = Array.from(new Set(rows.map((row) => row.group)));
 
   return (
-    <form action={action} className="space-y-4">
+    <form ref={formRef} onSubmit={rememberValues} action={action} className="space-y-4">
       <input type="hidden" name="role" value={role} />
       <input
         type="hidden"

@@ -5,6 +5,9 @@ import { saveClass } from "@/server/actions/academic";
 import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
+import { classFormFields } from "@/lib/academic-forms";
+
+export const metadata = { title: "Edit class" };
 
 export default async function EditClassPage({
   params,
@@ -28,26 +31,14 @@ export default async function EditClassPage({
         cancelHref="/classes"
         submitLabel="Save class"
         hidden={{ id: cls.id }}
-        fields={[
-          {
-            name: "name",
-            label: "Class name",
-            required: true,
-            defaultValue: cls.name,
-          },
-          {
-            name: "numericalOrder",
-            label: "Numerical order",
-            type: "number",
-            defaultValue: cls.numericalOrder,
-          },
-          {
-            name: "status",
-            label: "Active",
-            type: "checkbox",
-            defaultValue: cls.status,
-          },
-        ]}
+        fields={classFormFields({
+          name: cls.name,
+          classType: cls.classType,
+          numericalOrder: cls.numericalOrder,
+          autoAttendance: cls.autoAttendance,
+          idCardFileName: cls.idCardFileName,
+          status: cls.status,
+        })}
       />
     </div>
   );

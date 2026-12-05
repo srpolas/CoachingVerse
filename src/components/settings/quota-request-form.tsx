@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useRef } from "react";
 import { CheckCircle2, Loader2, Send } from "lucide-react";
+import { useActionFormSync } from "@/components/forms/use-action-form-sync";
 import { requestQuotaIncrease } from "@/server/actions/settings";
 import type { FormState } from "@/components/forms/record-form";
 import { Button } from "@/components/ui/button";
@@ -19,9 +20,13 @@ export function QuotaRequestForm({
     requestQuotaIncrease,
     null,
   );
+  // React resets the form after the action finishes; put back the values the
+  // user typed on a rejected save and keep controlled fields in step with state.
+  const formRef = useRef<HTMLFormElement>(null);
+  const rememberValues = useActionFormSync(formRef, state, { clearOnSuccess: true });
 
   return (
-    <form action={action} className="space-y-4">
+    <form ref={formRef} onSubmit={rememberValues} action={action} className="space-y-4">
       {state?.error ? (
         <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{state.error}</p>
       ) : null}

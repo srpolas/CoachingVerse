@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { CheckCircle2, Loader2 } from "lucide-react";
+import { useActionFormSync } from "@/components/forms/use-action-form-sync";
 import { saveClassTestMarks } from "@/server/actions/exams";
 import type { FormState } from "@/components/forms/record-form";
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,10 @@ export function ClassTestMarkForm({
     saveClassTestMarks,
     null,
   );
+  // React resets the form after the action finishes; put back the values the
+  // user typed on a rejected save and keep controlled fields in step with state.
+  const formRef = useRef<HTMLFormElement>(null);
+  const rememberValues = useActionFormSync(formRef, state);
   const [rows, setRows] = useState<Record<string, { value: string; absent: boolean }>>(
     () =>
       Object.fromEntries(
@@ -43,7 +48,7 @@ export function ClassTestMarkForm({
   );
 
   return (
-    <form action={action} className="space-y-4">
+    <form ref={formRef} onSubmit={rememberValues} action={action} className="space-y-4">
       <input type="hidden" name="classTestExamId" value={classTestExamId} />
       <input
         type="hidden"

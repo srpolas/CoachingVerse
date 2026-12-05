@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { hashPassword, passwordProblem } from "@/lib/passwords";
 import { permissionRows } from "@/lib/permissions";
+import { backfillPortalAccounts } from "@/lib/accounts";
 import {
   auditTenant,
   bool,
@@ -180,6 +181,34 @@ export async function savePermissions(
     });
     revalidatePath(`/t/${session.projectSlug}/permissions`);
     return { success: "Permissions updated." };
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+}
+
+/**
+ * Creates portal accounts for existing students and teachers that predate
+ * automatic provisioning. Safe to run repeatedly.
+ */
+export async function backfillPortalAccountsAction(
+  _prev: FormState,
+  _formData: FormData,
+): Promise<FormState> {
+  try {
+    const session = await requireActionSession();
+    await requireActionPermission(session, "UserManagement", "add");
+    const result = await backfillPortalAccounts(session.projectId);
+    await auditTenant(session, "BACKFILL", "User", null, {
+      created: result.created,
+    });
+    revalidatePath(`/t/${session.projectSlug}/users`);
+    return {
+      success: `Created ${result.created} portal account(s); ${result.existing} already existed.${
+        result.skipped.length
+          ? ` ${result.skipped.length} skipped — ${result.skipped[0]}.`
+          : ""
+      }`,
+    };
   } catch (error) {
     return { error: errorMessage(error) };
   }

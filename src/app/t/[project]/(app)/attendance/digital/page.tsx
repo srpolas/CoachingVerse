@@ -4,9 +4,12 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { AttendanceTabs } from "@/components/attendance/attendance-tabs";
 import { AttendanceGrid } from "@/components/attendance/attendance-grid";
+import { Card } from "@/components/ui/card";
+import { RecordForm } from "@/components/forms/record-form";
 import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
+import { syncMachineAttendance } from "@/server/actions/attendance";
 
 export const metadata = { title: "Digital attendance" };
 
@@ -83,6 +86,32 @@ export default async function DigitalAttendancePage({
         description="Select a class and date, then tap rows to toggle attendance."
       />
       <AttendanceTabs active="/attendance/digital" />
+
+      <Card className="p-5">
+        <h2 className="mb-3 text-sm font-semibold">Sync biometric machine</h2>
+        <RecordForm
+          action={syncMachineAttendance}
+          submitLabel="Sync attendance"
+          fields={[
+            {
+              name: "date",
+              label: "Date",
+              type: "date",
+              required: true,
+              defaultValue: date,
+            },
+            {
+              name: "classId",
+              label: "Class (optional)",
+              type: "select",
+              options: [
+                { value: "", label: "All classes" },
+                ...classes.map((cls) => ({ value: cls.id, label: cls.name })),
+              ],
+            },
+          ]}
+        />
+      </Card>
 
       <form method="get" className="flex flex-wrap items-end gap-2">
         <div>

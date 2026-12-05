@@ -373,6 +373,16 @@ export async function recordFeePayment(
     });
     if (!invoice) return { error: "Invoice not found." };
     if (invoice.status === "VOID") return { error: "This invoice is void." };
+    const account = await prisma.studentFeeAccount.findFirst({
+      where: { projectId: session.projectId, studentId: invoice.studentId },
+      select: { isLocked: true },
+    });
+    if (account?.isLocked) {
+      return {
+        error:
+          "This student's fee account is locked. Unlock it before recording a payment.",
+      };
+    }
 
     const balance = Number(invoice.amount) - Number(invoice.amountPaid);
     if (amount > balance + 0.001) {

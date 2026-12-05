@@ -118,7 +118,7 @@ export default async function ResultsPage({
                   const cellMap = new Map(row.cells.map((cell) => [cell.subjectId, cell]));
                   return (
                     <TR key={row.id}>
-                      <TD className="font-medium">{row.position}</TD>
+                      <TD className="font-medium">{row.position || "—"}</TD>
                       <TD>{row.roll}</TD>
                       <TD>
                         <Link

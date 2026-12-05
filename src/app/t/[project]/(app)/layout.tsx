@@ -64,7 +64,7 @@ export default async function TenantAppLayout({
 
   const permissions = await getPermissionsForSession(session);
   const usage = await getQuotaUsage(project.id);
-  const items = buildTenantNav(permissions);
+  const items = buildTenantNav(permissions, session.role);
 
   return (
     <AppShell

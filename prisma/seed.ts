@@ -99,6 +99,7 @@ async function seedTenant(projectId: string, adminEmail: string) {
           classId: cls.id,
           name: subjectName,
           code: `${def.name.replace(" ", "")}-${subjectName.slice(0, 3).toUpperCase()}`,
+          numericalOrder: index + 1,
         },
       });
       for (const [order, component] of [
@@ -279,6 +280,13 @@ async function seedTenant(projectId: string, adminEmail: string) {
       create: { projectId, studentId: student.id, packageId: feePackage.id },
     });
   }
+
+  // Every seeded student and teacher gets a portal account
+  // (username = code, initial password = guardian/own mobile).
+  const { prisma: accountPrisma } = await import("../src/lib/db");
+  const { backfillPortalAccounts } = await import("../src/lib/accounts");
+  await backfillPortalAccounts(projectId);
+  await accountPrisma.$disconnect();
 }
 
 async function seedPlatformInvoice(projectId: string, subscriptionId: string) {

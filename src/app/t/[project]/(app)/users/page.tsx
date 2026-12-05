@@ -17,7 +17,10 @@ import { ConfirmForm } from "@/components/forms/confirm-form";
 import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
-import { disableUser } from "@/server/actions/users";
+import {
+  backfillPortalAccountsAction,
+  disableUser,
+} from "@/server/actions/users";
 import { formatDateTime } from "@/lib/utils";
 
 export const metadata = { title: "Users" };
@@ -41,13 +44,22 @@ export default async function UsersPage({
     <div className="space-y-6">
       <PageHeader
         title="Users &amp; access"
-        description="Staff logins, role assignment and account status."
+        description="Portal and staff logins. Students and teachers get an account automatically when their record is created."
         actions={
-          <Link href="/users/new">
-            <Button>
-              <Plus className="h-4 w-4" /> Add user
-            </Button>
-          </Link>
+          <>
+            <ConfirmForm
+              action={backfillPortalAccountsAction}
+              confirmText="Create portal accounts for every student and teacher that does not have one?"
+              variant="outline"
+            >
+              Create missing accounts
+            </ConfirmForm>
+            <Link href="/users/new">
+              <Button>
+                <Plus className="h-4 w-4" /> Add user
+              </Button>
+            </Link>
+          </>
         }
       />
       <Table>

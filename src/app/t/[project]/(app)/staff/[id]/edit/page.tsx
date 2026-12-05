@@ -5,6 +5,7 @@ import { saveStaff } from "@/server/actions/people";
 import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
+import { staffFields } from "@/lib/people-forms";
 
 export default async function EditStaffPage({
   params,
@@ -28,23 +29,7 @@ export default async function EditStaffPage({
         cancelHref="/staff"
         submitLabel="Save staff record"
         hidden={{ id: member.id }}
-        fields={[
-          { name: "code", label: "Staff code", defaultValue: member.code },
-          { name: "name", label: "Full name", required: true, defaultValue: member.name },
-          { name: "designation", label: "Designation", defaultValue: member.designation ?? "" },
-          { name: "mobile", label: "Mobile", defaultValue: member.mobile ?? "" },
-          { name: "email", label: "Email", type: "email", defaultValue: member.email ?? "" },
-          {
-            name: "joinDate",
-            label: "Join date",
-            type: "date",
-            defaultValue: member.joinDate ? member.joinDate.toISOString().slice(0, 10) : "",
-          },
-          { name: "numericalOrder", label: "Order", type: "number", defaultValue: member.numericalOrder },
-          { name: "address", label: "Address", type: "textarea", fullWidth: true, defaultValue: member.address ?? "" },
-          { name: "photo", label: "Replace photo", type: "file" },
-          { name: "status", label: "Active", type: "checkbox", defaultValue: member.status },
-        ]}
+        fields={staffFields({ ...member })}
       />
     </div>
   );

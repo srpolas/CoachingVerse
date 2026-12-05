@@ -24,6 +24,7 @@ import {
   ShieldCheck,
   BarChart3,
   Banknote,
+  Library,
   Menu,
   X,
   ChevronDown,
@@ -58,6 +59,7 @@ const ICONS: Record<string, LucideIcon> = {
   userCog: UserCog,
   shield: ShieldCheck,
   money: Banknote,
+  library: Library,
   file: FileText,
 };
 

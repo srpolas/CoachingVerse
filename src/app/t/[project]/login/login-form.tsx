@@ -29,13 +29,13 @@ export function TenantLoginForm({
         </div>
       ) : null}
 
-      <Field label="Email address" htmlFor="email">
+      <Field label="Email or ID" htmlFor="email">
         <Input
           id="email"
           name="email"
-          type="email"
-          autoComplete="email"
-          placeholder="admin@your-school.edu"
+          type="text"
+          autoComplete="username"
+          placeholder="admin@your-school.edu or student / teacher ID"
           required
         />
       </Field>
@@ -62,7 +62,9 @@ export function TenantLoginForm({
 
       {showDemo ? (
         <p className="rounded-lg bg-muted p-3 text-xs text-muted-foreground">
-          Demo: <strong>admin@demo.local</strong> / <strong>Admin@12345</strong>
+          Demo: <strong>admin@demo.local</strong> / <strong>Admin@12345</strong>.
+          Students and teachers sign in with their ID; the initial password is
+          the guardian (student) or own (teacher) mobile number.
         </p>
       ) : null}
     </form>

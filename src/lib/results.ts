@@ -22,6 +22,8 @@ export type StudentSubjectCell = {
   gradePoint: number;
   passed: boolean;
   type: StudentSubjectType;
+  /** False when no mark row exists yet — the result is not complete. */
+  entered: boolean;
 };
 
 export type StudentResultRow = {
@@ -35,6 +37,8 @@ export type StudentResultRow = {
   cells: StudentSubjectCell[];
   overall: OverallResult;
   position: number;
+  /** True when at least one enrolled subject has no mark yet. */
+  incomplete: boolean;
 };
 
 export type ExamResults = {
@@ -95,6 +99,16 @@ export async function getExamResults(
     boundSubjectId: examSubject.subject.bindSubjectId,
   }));
 
+  // A bound (two-paper) subject links both ways, even if only one side carries
+  // the bindSubjectId pointer.
+  const boundPartner = new Map<string, string>();
+  for (const examSubject of examSubjects) {
+    const partner = examSubject.subject.bindSubjectId;
+    if (!partner) continue;
+    boundPartner.set(examSubject.subjectId, partner);
+    if (!boundPartner.has(partner)) boundPartner.set(partner, examSubject.subjectId);
+  }
+
   const rows = students.map((student) => {
     const enrollment = new Map(
       student.subjects.map((row) => [row.subjectId, row.type]),
@@ -114,10 +128,11 @@ export async function getExamResults(
       const mark = markMap.get(
         markKey(student.id, examSubject.subjectId),
       );
+      const entered = Boolean(mark);
       const totalMark = mark ? Number(mark.totalMark ?? 0) : 0;
       const grade = mark?.grade ?? "F";
       const gradePoint = mark ? Number(mark.gradePoint ?? 0) : 0;
-      const passed = Boolean(mark) && grade !== "F";
+      const passed = entered && grade !== "F";
 
       cells.push({
         subjectId: examSubject.subjectId,
@@ -126,9 +141,11 @@ export async function getExamResults(
         gradePoint,
         passed,
         type,
+        entered,
       });
 
-      if (type !== "ADDITIONAL") {
+      // Unentered subjects must not drag the result down; they mark it incomplete.
+      if (entered && type !== "ADDITIONAL") {
         outcomes.push({
           subjectId: examSubject.subjectId,
           type,
@@ -136,8 +153,8 @@ export async function getExamResults(
           fullMark: Number(examSubject.fullMark),
           gradePoint,
           passed,
-          boundGroup: examSubject.subject.bindSubjectId
-            ? [examSubject.subjectId, examSubject.subject.bindSubjectId]
+          boundGroup: boundPartner.has(examSubject.subjectId)
+            ? [examSubject.subjectId, boundPartner.get(examSubject.subjectId)]
                 .sort()
                 .join(":")
             : undefined,
@@ -146,6 +163,8 @@ export async function getExamResults(
     }
 
     const overall = computeOverallResult(outcomes);
+    const enteredCount = cells.filter((cell) => cell.entered).length;
+    const incomplete = enteredCount < cells.length;
     return {
       id: student.id,
       studentId: student.id,
@@ -160,10 +179,17 @@ export async function getExamResults(
       status: overall.status,
       gpa: overall.gpa,
       totalMarks: overall.totalMarks,
+      incomplete,
     };
   });
 
-  const ranked = rankStudents(rows);
+  // Only complete results get a merit position; incomplete ones are unranked.
+  const complete = rows.filter((row) => !row.incomplete);
+  const incompleteRows = rows
+    .filter((row) => row.incomplete)
+    .sort((a, b) => a.roll - b.roll)
+    .map((row) => ({ ...row, position: 0 }));
+  const ranked = [...rankStudents(complete), ...incompleteRows];
 
   return {
     exam: {

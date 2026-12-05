@@ -17,28 +17,40 @@ A multi-tenant school / coaching management platform built with Next.js, Prisma 
   - Platform dashboard (MRR, outstanding, quota alerts) and audit log
   - Project provisioning transaction: project + settings + subscription + first admin + default permissions
 - **Tenant application**
-  - Subdomain login, JWT cookie sessions, server-side role/permission checks
+  - Subdomain login, JWT cookie sessions, server-side role/permission checks on pages and actions
   - Dashboard with seat-usage meters
-  - Classes, sections, subjects (assessment components, bound papers), subject assignments
-  - Students (photos, guardians, profile, subjects incl. fourth subject), teachers, staff, committee
-  - Users and per-role permission matrix
-  - Settings/branding/uploads and quota-increase requests
-  - Exams & model tests, exam subjects/components, keyboard mark-entry grid
+  - Classes (type, auto-attendance, ID card file), sections (auto code, nick name, in-charge, shift), subjects (assessment components, groups, teachers in charge, bound papers)
+  - Inline numerical ordering and activate / deactivate straight from the class, section and subject lists
+  - Subject cloning between classes with a preview, conflict rules (skip / overwrite) and re-linking of paired subjects
+  - Subject assignments per class, section and group; roster of the students taking a subject
+  - Bulk student-subject assignment (students × subjects, major / fourth / additional) plus a per-student subject page
+  - Students (full profile: parents, guardians, structured addresses, public exam), teachers, staff, committee — every legacy field
+  - Automatic portal accounts for students and teachers; teachers enter marks only for their own subjects
+  - Users and per-role permission matrix; disabled accounts lose access immediately
+  - Settings/branding/uploads, access logs, deleted-data restore and quota-increase requests
+  - Exams & model tests, editable exam subjects/components, keyboard mark-entry grid
   - Single grading engine: component conversion, individual/overall passing, 4th-subject bonus, bound papers, GPA, merit positions
-  - Tabulation sheet, printable marksheets, routines, admit cards + seat tokens
-  - Digital attendance, teacher/staff attendance, attendance % and collegiate classification reports
-  - Fee items, fee packages, student fee accounts, monthly bill generation, manual payments, waivers, ledger
+  - Tabulation sheet, printable marksheets, printable routines, admit cards + printable seat tokens
+  - Exam reports: fail list, subject-wise grade counts, top performers
+  - Digital attendance, teacher/staff attendance, attendance % and collegiate classification reports  - Fee items, fee packages, student fee accounts, monthly bill generation, manual payments, waivers, ledger
+  - Leaves (apply, approve/reject) and library (catalogue, issue/return, due tracking)
+  - Student and teacher self-service portals with their own navigation
+  - Public portals for published results, admit card, fee statement and admission applications
+  - Password change for every signed-in account
+  - Attendance reports for students, teachers and staff, plus biometric machine sync
+  - Messaging: templates, merge tags, SMS/WhatsApp sending and a delivery log
+  - ID cards: templates, card lifecycle (pending → printed → delivered) and CR80 printing
+  - Testimonials and transfer-certificate printing with issue tracking
+  - Admissions: campaigns, dynamic application forms, public apply, payment recording, enrolment
+  - Exam reports: fail list, subject-wise grade counts, top performers
+  - Class-test carry-over into main-exam components
+  - Partner API, admissions payment callback, JSON backup, CSV import/export
 
-**Roadmap (not yet built, schema-ready where relevant)**
+**Roadmap (not yet built)**
 
-- Online admissions campaigns (dynamic forms, Excel import, transfer, Rocket/Nagad with signature verification)
-- Public result / admit-card / payslip portals
-- SMS/WhatsApp messaging with merge tags and DLR
-- ID-card designer and bulk print, library, leaves, testimonials/TC printing
-- Teacher and student self-service panels
-- Biometric machine attendance sync, partner API, Excel/DOCX exports
-- Connected-exam weighted totals UI, class-test → main-exam transfer
-- Custom domains, Postgres RLS, SuperAdmin impersonation, automated Playwright suite
+- Native Excel (.xlsx) import/export and DOCX reports — CSV and JSON are supported today
+- SuperAdmin impersonation, Postgres RLS, automated Playwright suite
+- Custom domains per project
 
 ---
 
@@ -109,6 +121,8 @@ A multi-tenant school / coaching management platform built with Next.js, Prisma 
    | Sunrise project admin | `admin@sunrise.local` | `Admin@12345` |
 
    Change these before any real deployment.
+
+   **Portal accounts.** Every student and teacher gets an account automatically when their record is created. The username is the student/teacher ID; the initial password is the guardian mobile (students) or the person's own mobile (teachers). They change it after signing in. For records created before this, run `npx tsx scripts/backfill-accounts.ts` or use *Users → Create missing accounts*.
 
 ---
 

@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useRef } from "react";
 import { AlertCircle, Loader2 } from "lucide-react";
+import { useActionFormSync } from "@/components/forms/use-action-form-sync";
 import {
   createPackage,
   updatePackage,
@@ -30,6 +31,10 @@ export function PackageForm({ initial }: { initial?: PackageValues }) {
     action,
     null,
   );
+  // React resets the form after the action finishes; put back the values the
+  // user typed on a rejected save and keep controlled fields in step with state.
+  const formRef = useRef<HTMLFormElement>(null);
+  const rememberValues = useActionFormSync(formRef, state);
   const values = initial ?? {
     name: "",
     description: "",
@@ -43,7 +48,7 @@ export function PackageForm({ initial }: { initial?: PackageValues }) {
   };
 
   return (
-    <form action={formAction} className="max-w-3xl space-y-4">
+    <form ref={formRef} onSubmit={rememberValues} action={formAction} className="max-w-3xl space-y-4">
       {initial?.id ? <input type="hidden" name="id" value={initial.id} /> : null}
       {state?.error ? (
         <div className="flex items-start gap-2 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">

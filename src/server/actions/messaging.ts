@@ -1,0 +1,197 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { prisma } from "@/lib/db";
+import { deliverMessage, mergeTags } from "@/lib/messaging/provider";
+import {
+  auditTenant,
+  errorMessage,
+  optionalText,
+  requireActionPermission,
+  requireActionSession,
+  text,
+  type FormState,
+} from "./tenant-shared";
+
+export async function saveTemplate(
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  try {
+    const session = await requireActionSession();
+    const id = optionalText(formData, "id");
+    if (id) await requireActionPermission(session, "Messaging", "edit");
+    else await requireActionPermission(session, "Messaging", "add");
+
+    const name = text(formData, "name");
+    const body = text(formData, "body");
+    const channel = text(formData, "channel") === "WHATSAPP" ? "WHATSAPP" : "SMS";
+    if (!name) return { error: "Template name is required." };
+    if (!body) return { error: "Write the template body." };
+
+    if (id) {
+      await prisma.messageTemplate.updateMany({
+        where: { id, projectId: session.projectId },
+        data: { name, body, channel },
+      });
+      await auditTenant(session, "UPDATE", "MessageTemplate", id, { name });
+    } else {
+      const created = await prisma.messageTemplate.create({
+        data: { projectId: session.projectId, name, body, channel },
+      });
+      await auditTenant(session, "CREATE", "MessageTemplate", created.id, { name });
+    }
+    revalidatePath(`/t/${session.projectSlug}/messaging/templates`);
+    return { success: "Template saved." };
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+}
+
+export async function deleteTemplate(
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  try {
+    const session = await requireActionSession();
+    await requireActionPermission(session, "Messaging", "delete");
+    const id = text(formData, "id");
+    await prisma.messageTemplate.updateMany({
+      where: { id, projectId: session.projectId },
+      data: { deletedAt: new Date() },
+    });
+    await auditTenant(session, "DELETE", "MessageTemplate", id);
+    revalidatePath(`/t/${session.projectSlug}/messaging/templates`);
+    return { success: "Template removed." };
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+}
+
+type Recipient = {
+  phone: string | null;
+  context: Record<string, string | number | null>;
+};
+
+/**
+ * Sends one message to an audience (students, teachers or staff). Every
+ * attempt is logged with its gateway outcome; recipients without a phone
+ * number are counted as failed, never silently skipped.
+ */
+export async function sendMessages(
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  try {
+    const session = await requireActionSession();
+    await requireActionPermission(session, "Messaging", "add");
+    const channel = text(formData, "channel") === "WHATSAPP" ? "WHATSAPP" : "SMS";
+    const audience = text(formData, "audience");
+    const body = text(formData, "body");
+    const classId = optionalText(formData, "classId");
+    const houseId = optionalText(formData, "houseId");
+
+    if (!body) return { error: "Write a message." };
+    if (!["STUDENT", "TEACHER", "STAFF"].includes(audience)) {
+      return { error: "Choose an audience." };
+    }
+
+    const setting = await prisma.projectSetting.findUnique({
+      where: { projectId: session.projectId },
+    });
+    const config = {
+      url: process.env.SMS_API_URL ?? setting?.smsApiUrl,
+      key: process.env.SMS_API_KEY ?? setting?.smsApiKey,
+      sender: process.env.SMS_SENDER_ID ?? setting?.smsSenderId,
+    };
+
+    const today = new Date().toISOString().slice(0, 10);
+    let recipients: Recipient[] = [];
+
+    if (audience === "STUDENT") {
+      const students = await prisma.student.findMany({
+        where: {
+          projectId: session.projectId,
+          status: "ACTIVE",
+          deletedAt: null,
+          ...(classId ? { classId } : {}),
+          ...(houseId ? { houseId } : {}),
+        },
+        include: {
+          class: { select: { name: true } },
+          house: { select: { name: true } },
+          feeAccount: { select: { balance: true } },
+        },
+        take: 500,
+      });
+      recipients = students.map((student) => ({
+        phone: student.guardianMobile ?? student.studentMobile,
+        context: {
+          StudentName: student.name,
+          StudentCode: student.code,
+          Roll: student.roll,
+          ClassName: student.class.name,
+          SectionName: student.house?.name ?? "",
+          Balance: Number(student.feeAccount?.balance ?? 0).toFixed(2),
+          Date: today,
+        },
+      }));
+    } else if (audience === "TEACHER") {
+      const teachers = await prisma.teacher.findMany({
+        where: { projectId: session.projectId, deletedAt: null },
+        take: 500,
+      });
+      recipients = teachers.map((teacher) => ({
+        phone: teacher.mobile,
+        context: { TeacherName: teacher.name, TeacherCode: teacher.code, Date: today },
+      }));
+    } else {
+      const staff = await prisma.staff.findMany({
+        where: { projectId: session.projectId, deletedAt: null },
+        take: 500,
+      });
+      recipients = staff.map((member) => ({
+        phone: member.mobile,
+        context: { StaffName: member.name, StaffCode: member.code, Date: today },
+      }));
+    }
+
+    let sent = 0;
+    let failed = 0;
+    for (const recipient of recipients) {
+      if (!recipient.phone) {
+        failed += 1;
+        continue;
+      }
+      const merged = mergeTags(body, recipient.context);
+      const result = await deliverMessage(channel, recipient.phone, merged, config);
+      await prisma.messageLog.create({
+        data: {
+          projectId: session.projectId,
+          channel,
+          recipient: recipient.phone,
+          body: merged,
+          status: result.ok ? "SENT" : "FAILED",
+          reference: result.reference,
+          error: result.error,
+          sentById: session.sub,
+        },
+      });
+      if (result.ok) sent += 1;
+      else failed += 1;
+    }
+
+    await auditTenant(session, "SEND", "MessageLog", null, {
+      audience,
+      channel,
+      sent,
+      failed,
+    });
+    revalidatePath(`/t/${session.projectSlug}/messaging`);
+    return {
+      success: `Sent ${sent} message(s). ${failed} failed — see the log for reasons.`,
+    };
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+}

@@ -55,7 +55,8 @@ function make(
   entries: Record<string, Partial<ModulePermission>>,
 ): PermissionMap {
   const out: PermissionMap = {};
-  for (const key of MODULE_KEYS) out[key] = { ...VIEW, ...(entries[key] ?? {}) };
+  // Least privilege: anything a role is not explicitly granted stays hidden.
+  for (const key of MODULE_KEYS) out[key] = { ...NONE, ...(entries[key] ?? {}) };
   return out;
 }
 
@@ -105,8 +106,15 @@ export function defaultPermissions(role: TenantRole): PermissionMap {
     case "TEACHER": {
       return make({
         Dashboard: VIEW,
+        Students: VIEW,
+        Subjects: VIEW,
+        Exams: VIEW,
         Marks: EDIT,
+        ClassTestExams: EDIT,
         ClassTestMarks: EDIT,
+        ExamReports: VIEW,
+        ExamRoutines: VIEW,
+        AdmitCards: VIEW,
         Attendance: EDIT,
         Leaves: EDIT,
         Library: VIEW,
@@ -172,6 +180,8 @@ export const ROUTE_MODULE_MAP: Array<{ prefix: string; moduleKey: string }> = [
   { prefix: "/classes", moduleKey: "Classes" },
   { prefix: "/houses", moduleKey: "Classes" },
   { prefix: "/subjects", moduleKey: "Subjects" },
+  { prefix: "/subject-assignments", moduleKey: "Subjects" },
+  { prefix: "/student-subjects", moduleKey: "Subjects" },
   { prefix: "/exams", moduleKey: "Exams" },
   { prefix: "/marks", moduleKey: "Marks" },
   { prefix: "/model-tests", moduleKey: "ModelTestExams" },
@@ -179,8 +189,14 @@ export const ROUTE_MODULE_MAP: Array<{ prefix: string; moduleKey: string }> = [
   { prefix: "/results", moduleKey: "ExamReports" },
   { prefix: "/routines", moduleKey: "ExamRoutines" },
   { prefix: "/admit-cards", moduleKey: "AdmitCards" },
+  { prefix: "/reports", moduleKey: "ExamReports" },
+  { prefix: "/testimonials", moduleKey: "Testimonials" },
+  { prefix: "/id-cards", moduleKey: "IdCards" },
+  { prefix: "/admissions", moduleKey: "Admissions" },
+  { prefix: "/messaging", moduleKey: "Messaging" },
   { prefix: "/attendance", moduleKey: "Attendance" },
   { prefix: "/leaves", moduleKey: "Leaves" },
+  { prefix: "/library", moduleKey: "Library" },
   { prefix: "/fees", moduleKey: "PayPanel" },
   { prefix: "/users", moduleKey: "UserManagement" },
   { prefix: "/permissions", moduleKey: "UserManagement" },

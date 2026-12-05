@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useMemo, useRef, useState } from "react";
 import { AlertCircle, Loader2, Sparkles } from "lucide-react";
+import { useActionFormSync } from "@/components/forms/use-action-form-sync";
 import { createProject, type ActionState } from "@/server/actions/platform";
 import { calculateSubscriptionInvoice } from "@/lib/invoices";
 import { formatCurrency } from "@/lib/utils";
@@ -26,6 +27,10 @@ export function ProjectForm({ packages }: { packages: PackageOption[] }) {
     createProject,
     null,
   );
+  // React resets the form after the action finishes; put back the values the
+  // user typed on a rejected save and keep controlled fields in step with state.
+  const formRef = useRef<HTMLFormElement>(null);
+  const rememberValues = useActionFormSync(formRef, state);
   const [packageId, setPackageId] = useState(packages[0]?.id ?? "");
   const [students, setStudents] = useState(
     String(packages[0]?.includedStudents ?? 100),
@@ -73,7 +78,7 @@ export function ProjectForm({ packages }: { packages: PackageOption[] }) {
   };
 
   return (
-    <form action={action} className="grid gap-6 lg:grid-cols-3">
+    <form ref={formRef} onSubmit={rememberValues} action={action} className="grid gap-6 lg:grid-cols-3">
       <div className="space-y-6 lg:col-span-2">
         {state?.error ? (
           <div className="flex items-start gap-2 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">

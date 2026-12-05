@@ -24,7 +24,7 @@ export default async function NewClassTestPage({
     prisma.subject.findMany({
       where: { projectId: project.id, deletedAt: null },
       include: { class: { select: { name: true } } },
-      orderBy: { name: "asc" },
+      orderBy: [{ numericalOrder: "asc" }, { name: "asc" }],
     }),
     prisma.house.findMany({
       where: { projectId: project.id, deletedAt: null },

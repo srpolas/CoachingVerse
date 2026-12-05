@@ -5,6 +5,10 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { FormState } from "@/components/forms/record-form";
 
+/**
+ * A one-button form for list-row actions. Without `confirmText` the action
+ * runs at once (activate / deactivate); with it, the user is asked first.
+ */
 export function ConfirmForm({
   action,
   hidden,
@@ -12,13 +16,15 @@ export function ConfirmForm({
   children,
   variant = "outline",
   className,
+  title,
 }: {
   action: (prev: FormState, formData: FormData) => Promise<FormState>;
   hidden?: Record<string, string>;
-  confirmText: string;
+  confirmText?: string;
   children: React.ReactNode;
   variant?: "outline" | "destructive" | "ghost" | "default";
   className?: string;
+  title?: string;
 }) {
   const [state, formAction, pending] = useActionState<FormState, FormData>(
     action,
@@ -29,8 +35,9 @@ export function ConfirmForm({
     <form
       action={formAction}
       className={className}
+      title={title}
       onSubmit={(event) => {
-        if (!window.confirm(confirmText)) event.preventDefault();
+        if (confirmText && !window.confirm(confirmText)) event.preventDefault();
       }}
     >
       {hidden
@@ -43,7 +50,7 @@ export function ConfirmForm({
         {children}
       </Button>
       {state?.error ? (
-        <p className="mt-1 text-xs text-destructive">{state.error}</p>
+        <span className="ml-2 text-xs text-destructive">{state.error}</span>
       ) : null}
     </form>
   );

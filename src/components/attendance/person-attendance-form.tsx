@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { CheckCircle2, Loader2 } from "lucide-react";
+import { useActionFormSync } from "@/components/forms/use-action-form-sync";
 import { Button } from "@/components/ui/button";
 import type { FormState } from "@/components/forms/record-form";
 
@@ -22,12 +23,16 @@ export function PersonAttendanceForm({
     action,
     null,
   );
+  // React resets the form after the action finishes; put back the values the
+  // user typed on a rejected save and keep controlled fields in step with state.
+  const formRef = useRef<HTMLFormElement>(null);
+  const rememberValues = useActionFormSync(formRef, state);
   const [statuses, setStatuses] = useState<Record<string, string>>(() =>
     Object.fromEntries(people.map((person) => [person.id, person.status])),
   );
 
   return (
-    <form action={formAction} className="space-y-4">
+    <form ref={formRef} onSubmit={rememberValues} action={formAction} className="space-y-4">
       <input type="hidden" name="date" value={date} />
       <input
         type="hidden"

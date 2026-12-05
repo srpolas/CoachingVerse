@@ -9,6 +9,16 @@ function getHost(request: NextRequest): string {
   return host.split(",")[0]?.trim().toLowerCase() ?? "";
 }
 
+/**
+ * Forwards the requested path to the server components so the tenant layout can
+ * enforce page-level permissions (a rewrite hides the real path from them).
+ */
+function withPathname(request: NextRequest) {
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-pathname", request.nextUrl.pathname);
+  return { request: { headers: requestHeaders } };
+}
+
 function subdomainFor(hostname: string): string | null {
   if (hostname === ROOT_HOST || hostname === `www.${ROOT_HOST}`) return null;
   if (hostname === "localhost" || hostname === "127.0.0.1") return null;
@@ -41,10 +51,12 @@ export function middleware(request: NextRequest) {
   if (!subdomain) {
     // Platform (apex) host.
     if (pathname === "/" || pathname.startsWith("/superadmin")) {
-      return NextResponse.next();
+      return NextResponse.next(withPathname(request));
     }
     // Direct /t/<slug> access (dev/tests) is allowed.
-    if (pathname.startsWith("/t/")) return NextResponse.next();
+    if (pathname.startsWith("/t/")) {
+      return NextResponse.next(withPathname(request));
+    }
     return NextResponse.redirect(new URL("/superadmin", request.url));
   }
 
@@ -52,12 +64,12 @@ export function middleware(request: NextRequest) {
   if (pathname.startsWith("/superadmin") || pathname.startsWith("/api/platform")) {
     return new NextResponse("Not found", { status: 404 });
   }
-  if (pathname.startsWith("/t/")) return NextResponse.next();
+  if (pathname.startsWith("/t/")) return NextResponse.next(withPathname(request));
 
   const url = request.nextUrl.clone();
   url.pathname =
     pathname === "/" ? `/t/${subdomain}` : `/t/${subdomain}${pathname}`;
-  return NextResponse.rewrite(url);
+  return NextResponse.rewrite(url, withPathname(request));
 }
 
 export const config = {

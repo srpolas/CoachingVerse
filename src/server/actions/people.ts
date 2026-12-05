@@ -1,9 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import type { BloodGroup, Gender, Religion } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { assertQuota, QuotaExceededError } from "@/lib/quota";
 import { saveProfilePhoto } from "@/lib/storage";
+import {
+  ensurePortalAccount,
+  type ProvisionResult,
+} from "@/lib/accounts";
 import {
   auditTenant,
   bool,
@@ -58,6 +63,54 @@ async function nextCode(
   return `${prefix}${Date.now()}`;
 }
 
+type AddressParts = {
+  village: string | null;
+  postOffice: string | null;
+  thana: string | null;
+  district: string | null;
+};
+
+function readAddress(fd: FormData, prefix: "present" | "permanent"): AddressParts {
+  return {
+    village: optionalText(fd, `${prefix}Village`),
+    postOffice: optionalText(fd, `${prefix}PostOffice`),
+    thana: optionalText(fd, `${prefix}Thana`),
+    district: optionalText(fd, `${prefix}District`),
+  };
+}
+
+/** Single-line address built from the structured parts, for lists and prints. */
+function composeAddress(parts: AddressParts): string | null {
+  return (
+    [parts.village, parts.postOffice, parts.thana, parts.district]
+      .filter(Boolean)
+      .join(", ") || null
+  );
+}
+
+function nullableDecimal(fd: FormData, key: string): number | null {
+  const value = decimal(fd, key, NaN);
+  return Number.isFinite(value) ? value : null;
+}
+
+function accountNote(result: ProvisionResult): string {
+  if (result.ok) {
+    return ` Portal login: ${result.username} / ${
+      result.created ? "the mobile number as initial password" : "existing password"
+    }.`;
+  }
+  return ` No portal account was created (${result.reason}).`;
+}
+
+function addressColumns(prefix: "present" | "permanent", parts: AddressParts) {
+  return {
+    [`${prefix}Village`]: parts.village,
+    [`${prefix}PostOffice`]: parts.postOffice,
+    [`${prefix}Thana`]: parts.thana,
+    [`${prefix}District`]: parts.district,
+  };
+}
+
 // ─── Teachers ──────────────────────────────────────────────────────────
 
 export async function saveTeacher(
@@ -75,6 +128,7 @@ export async function saveTeacher(
       optionalText(formData, "code") ??
       (await nextCode(session.projectId, "teacher"));
     const status = bool(formData, "status");
+    const mobile = optionalText(formData, "mobile");
     const photo = await saveProfilePhoto(
       formData.get("photo"),
       session.projectId,
@@ -82,33 +136,67 @@ export async function saveTeacher(
       code,
     );
 
+    const present = readAddress(formData, "present");
+    const permanent = bool(formData, "sameAsPresent")
+      ? present
+      : readAddress(formData, "permanent");
+
     const data = {
       code,
       name,
+      nameBangla: optionalText(formData, "nameBangla"),
+      fatherName: optionalText(formData, "fatherName"),
+      motherName: optionalText(formData, "motherName"),
+      gender: optionalText(formData, "gender") as Gender | null,
+      dob: dateOrNull(formData, "dob"),
       designation: optionalText(formData, "designation"),
-      mobile: optionalText(formData, "mobile"),
+      department: optionalText(formData, "department"),
+      mobile,
       email: optionalText(formData, "email"),
       joinDate: dateOrNull(formData, "joinDate"),
       punchCode: optionalText(formData, "punchCode"),
+      nid: optionalText(formData, "nid"),
+      religion: optionalText(formData, "religion") as Religion | null,
+      bloodGroup: optionalText(formData, "bloodGroup") as BloodGroup | null,
       numericalOrder: int(formData, "numericalOrder", 0),
-      address: optionalText(formData, "address"),
+      address: composeAddress(present),
+      ...addressColumns("present", present),
+      ...addressColumns("permanent", permanent),
       status,
       ...(photo ? { photoUrl: photo } : {}),
     };
 
+    let teacherId = id;
     if (id) {
       await requireActionPermission(session, "Teachers", "edit");
-      await prisma.teacher.update({ where: { id }, data });
+      await prisma.teacher.updateMany({
+        where: { id, projectId: session.projectId },
+        data,
+      });
       await auditTenant(session, "UPDATE", "Teacher", id, { name, code });
     } else {
       await assertQuota(session.projectId, "teachers");
       const created = await prisma.teacher.create({
         data: { projectId: session.projectId, ...data },
       });
+      teacherId = created.id;
       await auditTenant(session, "CREATE", "Teacher", created.id, { name, code });
     }
+
+    // Teachers sign in with their code to reach mark entry.
+    const account = teacherId
+      ? await ensurePortalAccount(session.projectId, {
+          id: teacherId,
+          name,
+          code,
+          mobile,
+          role: "TEACHER",
+        })
+      : null;
     revalidate(session.projectSlug, "teachers");
-    return { success: "Teacher saved." };
+    return {
+      success: `Teacher saved.${account ? accountNote(account) : ""}`,
+    };
   } catch (error) {
     if (error instanceof QuotaExceededError) return { error: error.message };
     return { error: errorMessage(error) };
@@ -162,22 +250,42 @@ export async function saveStaff(
       "staffs",
       code,
     );
+    const present = readAddress(formData, "present");
+    const permanent = bool(formData, "sameAsPresent")
+      ? present
+      : readAddress(formData, "permanent");
+
     const data = {
       code,
       name,
+      nameBangla: optionalText(formData, "nameBangla"),
+      fatherName: optionalText(formData, "fatherName"),
+      motherName: optionalText(formData, "motherName"),
+      gender: optionalText(formData, "gender") as Gender | null,
+      dob: dateOrNull(formData, "dob"),
       designation: optionalText(formData, "designation"),
       mobile: optionalText(formData, "mobile"),
       email: optionalText(formData, "email"),
       joinDate: dateOrNull(formData, "joinDate"),
+      previousInstituteName: optionalText(formData, "previousInstituteName"),
+      punchCode: optionalText(formData, "punchCode"),
+      nid: optionalText(formData, "nid"),
+      religion: optionalText(formData, "religion") as Religion | null,
+      bloodGroup: optionalText(formData, "bloodGroup") as BloodGroup | null,
       numericalOrder: int(formData, "numericalOrder", 0),
-      address: optionalText(formData, "address"),
+      address: composeAddress(present),
+      ...addressColumns("present", present),
+      ...addressColumns("permanent", permanent),
       status: bool(formData, "status"),
       ...(photo ? { photoUrl: photo } : {}),
     };
 
     if (id) {
       await requireActionPermission(session, "Staffs", "edit");
-      await prisma.staff.update({ where: { id }, data });
+      await prisma.staff.updateMany({
+        where: { id, projectId: session.projectId },
+        data,
+      });
       await auditTenant(session, "UPDATE", "Staff", id, { name, code });
     } else {
       const created = await prisma.staff.create({
@@ -321,6 +429,13 @@ export async function saveStudent(
       code,
     );
 
+    const guardianMobile = optionalText(formData, "guardianMobile");
+    const studentMobile = optionalText(formData, "studentMobile");
+    const present = readAddress(formData, "present");
+    const permanent = bool(formData, "sameAsPresent")
+      ? present
+      : readAddress(formData, "permanent");
+
     const data = {
       code,
       roll: int(formData, "roll", 0),
@@ -335,40 +450,55 @@ export async function saveStudent(
       status: status as "ACTIVE" | "INACTIVE" | "TC",
       name,
       nameBangla: optionalText(formData, "nameBangla"),
+      nickName: optionalText(formData, "nickName"),
       fatherName: optionalText(formData, "fatherName"),
+      fatherNameBangla: optionalText(formData, "fatherNameBangla"),
+      fatherNid: optionalText(formData, "fatherNid"),
+      fatherOccupation: optionalText(formData, "fatherOccupation"),
+      fatherMobile: optionalText(formData, "fatherMobile"),
       motherName: optionalText(formData, "motherName"),
+      motherNameBangla: optionalText(formData, "motherNameBangla"),
+      motherNid: optionalText(formData, "motherNid"),
+      motherOccupation: optionalText(formData, "motherOccupation"),
+      motherMobile: optionalText(formData, "motherMobile"),
       guardianName: optionalText(formData, "guardianName"),
-      guardianMobile: optionalText(formData, "guardianMobile"),
-      studentMobile: optionalText(formData, "studentMobile"),
+      guardianMobile,
+      studentMobile,
+      familyYearlyIncome: nullableDecimal(formData, "familyYearlyIncome"),
+      email: optionalText(formData, "email"),
       dob: dateOrNull(formData, "dob"),
-      gender: optionalText(formData, "gender") as "MALE" | "FEMALE" | null,
-      religion: optionalText(formData, "religion") as
-        | "ISLAM"
-        | "HINDUISM"
-        | "CHRISTIANITY"
-        | "BUDDHISM"
-        | "OTHERS"
-        | null,
-      bloodGroup: optionalText(formData, "bloodGroup") as
-        | "A_POSITIVE"
-        | "A_NEGATIVE"
-        | "B_POSITIVE"
-        | "B_NEGATIVE"
-        | "AB_POSITIVE"
-        | "AB_NEGATIVE"
-        | "O_POSITIVE"
-        | "O_NEGATIVE"
-        | null,
+      gender: optionalText(formData, "gender") as Gender | null,
+      religion: optionalText(formData, "religion") as Religion | null,
+      bloodGroup: optionalText(formData, "bloodGroup") as BloodGroup | null,
       nid: optionalText(formData, "nid"),
       birthCertNo: optionalText(formData, "birthCertNo"),
-      presentAddress: optionalText(formData, "presentAddress"),
-      permanentAddress: optionalText(formData, "permanentAddress"),
+      previousInstituteName: optionalText(formData, "previousInstituteName"),
+      classRegistrationNumber: optionalText(formData, "classRegistrationNumber"),
+      boardRegistration: optionalText(formData, "boardRegistration"),
+      boardRoll: optionalText(formData, "boardRoll"),
+      publicExamName: optionalText(formData, "publicExamName"),
+      publicExamGroup: optionalText(formData, "publicExamGroup"),
+      publicExamRoll: optionalText(formData, "publicExamRoll"),
+      publicExamRegistration: optionalText(formData, "publicExamRegistration"),
+      publicExamSession: optionalText(formData, "publicExamSession"),
+      publicExamPassingYear: optionalText(formData, "publicExamPassingYear"),
+      publicExamGpa: optionalText(formData, "publicExamGpa"),
+      publicExamGrade: optionalText(formData, "publicExamGrade"),
+      presentAddress: composeAddress(present),
+      permanentAddress: composeAddress(permanent),
+      ...addressColumns("present", present),
+      ...addressColumns("permanent", permanent),
       ...(photo ? { photoUrl: photo } : {}),
     };
 
+    let studentId = id;
+    let createdNow = false;
     if (id) {
       await requireActionPermission(session, "Students", "edit");
-      await prisma.student.update({ where: { id }, data });
+      await prisma.student.updateMany({
+        where: { id, projectId: session.projectId },
+        data,
+      });
       await auditTenant(session, "UPDATE", "Student", id, { name, code });
       revalidate(session.projectSlug, `students/${id}`);
     } else {
@@ -417,15 +547,27 @@ export async function saveStudent(
         });
         return student;
       });
-      await auditTenant(session, "CREATE", "Student", created.id, {
-        name,
-        code,
-      });
+      studentId = created.id;
+      createdNow = true;
+      await auditTenant(session, "CREATE", "Student", created.id, { name, code });
       revalidate(session.projectSlug, "students");
-      return { success: `Student created (${code}).` };
     }
+
+    // Every student gets a portal account: username = student code,
+    // initial password = guardian mobile (falls back to the student's mobile).
+    const account = studentId
+      ? await ensurePortalAccount(session.projectId, {
+          id: studentId,
+          name,
+          code,
+          mobile: guardianMobile ?? studentMobile,
+          role: "STUDENT",
+        })
+      : null;
+
     revalidate(session.projectSlug, "students");
-    return { success: "Student saved." };
+    const head = createdNow ? `Student created (${code}).` : "Student saved.";
+    return { success: `${head}${account ? accountNote(account) : ""}` };
   } catch (error) {
     if (error instanceof QuotaExceededError) return { error: error.message };
     return { error: errorMessage(error) };
@@ -473,14 +615,19 @@ export async function setStudentStatus(
     if (status === "ACTIVE") {
       await assertQuota(session.projectId, "students");
     }
-    await prisma.student.update({
-      where: { id },
+    await prisma.student.updateMany({
+      where: { id, projectId: session.projectId },
       data: {
         status: status as "ACTIVE" | "INACTIVE" | "TC",
         ...(status === "TC"
           ? { tcReason: optionalText(formData, "reason"), tcDate: new Date() }
           : {}),
       },
+    });
+    // The portal account follows the student's status.
+    await prisma.user.updateMany({
+      where: { projectId: session.projectId, studentId: id },
+      data: { status: status === "ACTIVE" },
     });
     await auditTenant(session, "STATUS", "Student", id, { status });
     revalidate(session.projectSlug, "students");

@@ -21,10 +21,12 @@ import {
 } from "@/components/ui/table";
 import { RecordForm } from "@/components/forms/record-form";
 import { ConfirmForm } from "@/components/forms/confirm-form";
+import { ExamSubjectEditor } from "@/components/exams/exam-subject-editor";
 import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
 import {
+  applyClassTestMarks,
   deleteExamSubject,
   saveExamSubject,
   toggleExamFlag,
@@ -66,7 +68,7 @@ export default async function ExamDetailPage({
       deletedAt: null,
       id: { notIn: [...usedSubjects] },
     },
-    orderBy: { name: "asc" },
+    orderBy: [{ numericalOrder: "asc" }, { name: "asc" }],
   });
 
   return (
@@ -129,6 +131,24 @@ export default async function ExamDetailPage({
             {exam.mainResultPublished ? "Unpublish result" : "Publish result"}
           </Button>
         </form>
+        <form action={toggleExamFlag}>
+          <input type="hidden" name="examId" value={exam.id} />
+          <input type="hidden" name="flag" value="classTestResultPublished" />
+          <input
+            type="hidden"
+            name="value"
+            value={exam.classTestResultPublished ? "false" : "true"}
+          />
+          <Button
+            type="submit"
+            variant={exam.classTestResultPublished ? "outline" : "outline"}
+            size="sm"
+          >
+            {exam.classTestResultPublished
+              ? "Unpublish class-test result"
+              : "Publish class-test result"}
+          </Button>
+        </form>
       </div>
 
       <Card>
@@ -147,12 +167,13 @@ export default async function ExamDetailPage({
                 <TH>Pass</TH>
                 <TH>Passing type</TH>
                 <TH>Components</TH>
+                <TH>Settings</TH>
                 <TH />
               </TR>
             </THead>
             <TBody>
               {exam.subjects.length === 0 ? (
-                <EmptyRow colSpan={6} message="Add the first subject below." />
+                <EmptyRow colSpan={7} message="Add the first subject below." />
               ) : (
                 exam.subjects.map((examSubject) => (
                   <TR key={examSubject.id}>
@@ -164,6 +185,59 @@ export default async function ExamDetailPage({
                       {examSubject.components
                         .map((component) => component.componentKey)
                         .join(", ") || "—"}
+                    </TD>
+                    <TD>
+                      <ExamSubjectEditor
+                        examSubject={{
+                          id: examSubject.id,
+                          name: examSubject.subject.name,
+                          fullMark: String(Number(examSubject.fullMark)),
+                          overallPassMark: String(
+                            Number(examSubject.overallPassMark),
+                          ),
+                          passingType: examSubject.passingType,
+                          components: examSubject.components.map((component) => ({
+                            id: component.id,
+                            componentKey: component.componentKey,
+                            label: component.label,
+                            totalMark: String(Number(component.totalMark)),
+                            passMark: String(Number(component.passMark)),
+                            convertTo:
+                              component.convertTo == null
+                                ? null
+                                : String(Number(component.convertTo)),
+                            convertPass:
+                              component.convertPass == null
+                                ? null
+                                : String(Number(component.convertPass)),
+                          })),
+                        }}
+                      />
+                      <details className="mt-2 text-xs">
+                        <summary className="cursor-pointer text-muted-foreground">
+                          Class-test carry-over
+                        </summary>
+                        <div className="mt-2">
+                          <RecordForm
+                            action={applyClassTestMarks}
+                            submitLabel="Apply class-test marks"
+                            hidden={{
+                              examId: exam.id,
+                              subjectId: examSubject.subjectId,
+                            }}
+                            fields={[
+                              {
+                                name: "percent",
+                                label: "Percent of class-test average",
+                                type: "number",
+                                min: 1,
+                                max: 100,
+                                defaultValue: 100,
+                              },
+                            ]}
+                          />
+                        </div>
+                      </details>
                     </TD>
                     <TD>
                       <div className="flex items-center justify-end gap-3">

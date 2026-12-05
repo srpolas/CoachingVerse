@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useRef } from "react";
 import { CheckCircle2, Loader2 } from "lucide-react";
+import { useActionFormSync } from "@/components/forms/use-action-form-sync";
 import { saveSubjectTeachers } from "@/server/actions/academic";
 import type { FormState } from "@/components/forms/record-form";
 import { Button } from "@/components/ui/button";
@@ -19,9 +20,13 @@ export function SubjectTeachersForm({
     saveSubjectTeachers,
     null,
   );
+  // React resets the form after the action finishes; put back the values the
+  // user typed on a rejected save and keep controlled fields in step with state.
+  const formRef = useRef<HTMLFormElement>(null);
+  const rememberValues = useActionFormSync(formRef, state);
 
   return (
-    <form action={action} className="space-y-3">
+    <form ref={formRef} onSubmit={rememberValues} action={action} className="space-y-3">
       <input type="hidden" name="subjectId" value={subjectId} />
       {state?.success ? (
         <div className="flex items-start gap-2 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">

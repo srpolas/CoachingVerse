@@ -142,7 +142,7 @@ export default async function MarksheetPage({
             <strong>GPA:</strong> {row.overall.gpa.toFixed(2)}
           </p>
           <p>
-            <strong>Position:</strong> {row.position}
+            <strong>Position:</strong> {row.position || "—"}
           </p>
           <Badge tone={row.overall.status === "PASS" ? "success" : "danger"}>
             {row.overall.status}

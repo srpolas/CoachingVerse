@@ -5,6 +5,9 @@ import { saveHouse } from "@/server/actions/academic";
 import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
+import { houseFormFields } from "@/lib/academic-forms";
+
+export const metadata = { title: "New section" };
 
 export default async function NewHousePage({
   params,
@@ -29,47 +32,27 @@ export default async function NewHousePage({
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Add section" />
+      <PageHeader
+        title="Add section"
+        description="Sections belong to a class and hold students."
+      />
       <RecordForm
         action={saveHouse}
         cancelHref="/houses"
         submitLabel="Create section"
-        fields={[
+        fields={houseFormFields(
           {
-            name: "classId",
-            label: "Class",
-            type: "select",
-            required: true,
-            options: classes.map((cls) => ({ value: cls.id, label: cls.name })),
+            classId: classes[0]?.id ?? "",
+            code: null,
+            name: "",
+            nickName: null,
+            teacherId: null,
+            shift: "DAY",
+            order: 1,
+            status: true,
           },
-          { name: "code", label: "Code", required: true, placeholder: "C9-A" },
-          { name: "name", label: "Section name", required: true, placeholder: "Section A" },
-          {
-            name: "teacherId",
-            label: "Section in-charge",
-            type: "select",
-            options: [
-              { value: "", label: "Not assigned" },
-              ...teachers.map((teacher) => ({
-                value: teacher.id,
-                label: `${teacher.name} (${teacher.code})`,
-              })),
-            ],
-          },
-          {
-            name: "shift",
-            label: "Shift",
-            type: "select",
-            defaultValue: "DAY",
-            options: [
-              { value: "MORNING", label: "Morning" },
-              { value: "DAY", label: "Day" },
-              { value: "EVENING", label: "Evening" },
-            ],
-          },
-          { name: "order", label: "Order", type: "number", defaultValue: 0 },
-          { name: "status", label: "Active", type: "checkbox", defaultValue: true },
-        ]}
+          { classes, teachers, generateCode: true },
+        )}
       />
     </div>
   );

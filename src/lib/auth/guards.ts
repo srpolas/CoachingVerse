@@ -13,6 +13,7 @@ import {
 import {
   can,
   defaultPermissions,
+  moduleForPath,
   type ModulePermission,
   type PermissionAction,
   type PermissionMap,
@@ -47,6 +48,14 @@ export async function tenantLoginPath(slug: string): Promise<string> {
   return sub === slug ? "/login" : `/t/${slug}/login`;
 }
 
+const getActiveUser = cache(
+  async (userId: string, projectId: string) =>
+    prisma.user.findFirst({
+      where: { id: userId, projectId },
+      select: { status: true },
+    }),
+);
+
 export async function requireTenantSession(project: {
   id: string;
   slug: string;
@@ -56,11 +65,41 @@ export async function requireTenantSession(project: {
   if (session.projectId !== project.id) {
     redirect(await tenantLoginPath(project.slug));
   }
+
+  // Revalidate on every request: a disabled account must lose access at once,
+  // not when its 7-day cookie expires.
+  const user = await getActiveUser(session.sub, project.id);
+  if (!user || !user.status) redirect(await tenantLoginPath(project.slug));
+
+  // Page-level authorization. Server actions enforce their own permissions; this
+  // stops a signed-in user from opening any page by typing its URL.
+  const rawPath = (await headers()).get("x-pathname") ?? "";
+  const path = rawPath.replace(/^\/t\/[^/]+/, "") || "/";
+  if (!path.startsWith("/settings/billing")) {
+    const moduleKey = moduleForPath(path);
+    if (moduleKey) {
+      const allowed = await canUser(session, moduleKey, "view");
+      if (!allowed) redirect(`/t/${project.slug}/forbidden`);
+    }
+  }
+
   return session;
 }
 
-export const getPermissionMap = cache(
-  async (projectId: string, role: TenantRole): Promise<PermissionMap> => {
+/**
+ * Portal pages are reachable by any signed-in account, so they check the role
+ * themselves. Anything else bounces to the tenant dashboard.
+ */
+export async function requireTenantRole(
+  project: { id: string; slug: string },
+  roles: TenantRole[],
+): Promise<TenantSession> {
+  const session = await requireTenantSession(project);
+  if (!roles.includes(session.role)) redirect(`/t/${project.slug}/`);
+  return session;
+}
+
+export const getPermissionMap = cache(  async (projectId: string, role: TenantRole): Promise<PermissionMap> => {
     const rows = await prisma.rolePermission.findMany({
       where: { projectId, role },
     });

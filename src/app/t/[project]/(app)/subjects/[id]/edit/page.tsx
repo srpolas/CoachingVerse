@@ -1,11 +1,14 @@
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/layout";
-import { RecordForm } from "@/components/forms/record-form";
-import { saveSubject } from "@/server/actions/academic";
+import { SubjectForm } from "@/components/academic/subject-form";
 import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
+import { recordedMarksByComponent } from "@/lib/academic-marks";
+import { subjectGroups } from "@/lib/academic";
 import { money } from "@/lib/utils";
+
+export const metadata = { title: "Edit subject" };
 
 export default async function EditSubjectPage({
   params,
@@ -17,89 +20,77 @@ export default async function EditSubjectPage({
   if (!project) notFound();
   await requireTenantSession(project);
 
-  const [subject, classes, subjects] = await Promise.all([
+  const [subject, classes, subjects, teachers, recorded] = await Promise.all([
     prisma.subject.findFirst({
       where: { id, projectId: project.id, deletedAt: null },
+      include: {
+        markingOptions: { orderBy: { order: "asc" } },
+        subjectTeachers: true,
+      },
     }),
     prisma.class.findMany({
       where: { projectId: project.id, deletedAt: null },
-      orderBy: { numericalOrder: "asc" },
+      orderBy: [{ numericalOrder: "asc" }, { name: "asc" }],
+      include: {
+        _count: { select: { subjects: { where: { deletedAt: null } } } },
+      },
     }),
     prisma.subject.findMany({
-      where: { projectId: project.id, deletedAt: null, id: { not: id } },
-      include: { class: { select: { name: true } } },
+      where: { projectId: project.id, deletedAt: null },
+      select: { id: true, name: true, code: true, classId: true },
       orderBy: { name: "asc" },
     }),
+    prisma.teacher.findMany({
+      where: { projectId: project.id, deletedAt: null, status: true },
+      select: { id: true, name: true, code: true },
+      orderBy: { name: "asc" },
+    }),
+    recordedMarksByComponent(project.id, id),
   ]);
   if (!subject) notFound();
 
   return (
     <div className="space-y-6">
-      <PageHeader title={`Edit ${subject.name}`} />
-      <RecordForm
-        action={saveSubject}
+      <PageHeader
+        title={`Edit ${subject.name}`}
+        description="Change the details, assessment components or teachers, then save."
+      />
+      <SubjectForm
+        initial={{
+          id: subject.id,
+          classId: subject.classId,
+          name: subject.name,
+          code: subject.code,
+          groups: subjectGroups(subject)
+            .filter((group) => group !== "COMMON")
+            .map(String),
+          bindSubjectId: subject.bindSubjectId,
+          improveAmount: money(subject.improveAmount),
+          numericalOrder: subject.numericalOrder,
+          status: subject.status,
+          teacherIds: subject.subjectTeachers.map((row) => row.teacherId),
+          components: subject.markingOptions.map((option) => ({
+            key: option.componentKey,
+            label: option.label,
+            total: money(option.totalMark),
+            pass: money(option.passMark),
+            convertTo:
+              option.convertTo === null ? null : money(option.convertTo),
+            convertPass:
+              option.convertPass === null ? null : money(option.convertPass),
+            includeClassTest: option.includeClassTest,
+            active: option.status,
+          })),
+        }}
+        classes={classes.map((cls) => ({
+          id: cls.id,
+          name: cls.name,
+          subjectCount: cls._count.subjects,
+        }))}
+        subjects={subjects}
+        teachers={teachers}
+        recorded={recorded}
         cancelHref={`/subjects/${subject.id}`}
-        submitLabel="Save subject"
-        hidden={{ id: subject.id }}
-        fields={[
-          {
-            name: "classId",
-            label: "Class",
-            type: "select",
-            required: true,
-            defaultValue: subject.classId,
-            options: classes.map((cls) => ({ value: cls.id, label: cls.name })),
-          },
-          {
-            name: "name",
-            label: "Subject name",
-            required: true,
-            defaultValue: subject.name,
-          },
-          {
-            name: "code",
-            label: "Subject code",
-            defaultValue: subject.code ?? "",
-          },
-          {
-            name: "group",
-            label: "Group",
-            type: "select",
-            defaultValue: subject.group,
-            options: [
-              { value: "COMMON", label: "Common" },
-              { value: "SCIENCE", label: "Science" },
-              { value: "HUMANITIES", label: "Humanities" },
-              { value: "BUSINESS_STUDIES", label: "Business studies" },
-            ],
-          },
-          {
-            name: "bindSubjectId",
-            label: "Bound subject",
-            type: "select",
-            defaultValue: subject.bindSubjectId ?? "",
-            options: [
-              { value: "", label: "None" },
-              ...subjects.map((option) => ({
-                value: option.id,
-                label: `${option.class.name} — ${option.name}`,
-              })),
-            ],
-          },
-          {
-            name: "improveAmount",
-            label: "Improvement fee",
-            type: "number",
-            step: "0.01",
-            defaultValue: money(subject.improveAmount),
-          },
-          {
-            name: "status",
-            label: "Active",
-            type: "checkbox",
-            defaultValue: subject.status,
-          },
-        ]}
       />
     </div>
   );

@@ -123,6 +123,12 @@ enum Shift {
   EVENING
 }
 
+enum ClassType {
+  NOT_ASSIGN
+  INDIVIDUAL
+  COMMON
+}
+
 enum ExamCategory {
   MAIN
   MODEL_TEST
@@ -143,6 +149,36 @@ enum AttendanceStatus {
 enum LeaveStatus {
   PENDING
   APPROVED
+  REJECTED
+}
+
+enum BookIssueStatus {
+  ISSUED
+  RETURNED
+}
+
+enum MessageChannel {
+  SMS
+  WHATSAPP
+}
+
+enum MessageStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+enum IdCardTarget {
+  STUDENT
+  TEACHER
+  STAFF
+}
+
+enum AdmissionStatus {
+  PENDING
+  PAID
+  SUBMITTED
+  SYNCED
   REJECTED
 }
 
@@ -247,6 +283,14 @@ model Project {
   staffAtt        StaffAttendance[]
   timeSchedules   TimeSchedule[]
   leaveApps       LeaveApplication[]
+  books           Book[]
+  bookIssues      BookIssue[]
+  messageTemplates MessageTemplate[]
+  messageLogs     MessageLog[]
+  idCardTemplates IdCardTemplate[]
+  admissionCampaigns AdmissionCampaign[]
+  admissionForms  AdmissionForm[]
+  admissionApplicants AdmissionApplicant[]
   feeItems        FeeItem[]
   feePackages     FeePackage[]
   feePackageItems FeePackageItem[]
@@ -450,6 +494,12 @@ model ProjectSetting {
   convenerName     String?
   collegiatePct    Decimal  @default(75) @db.Decimal(5, 2)
   nonCollegiatePct Decimal  @default(60) @db.Decimal(5, 2)
+  smsApiUrl        String?
+  smsApiKey        String?
+  smsSenderId      String?
+  partnerApiKey    String?
+  attendanceApiUrl String?
+  attendanceApiKey String?
   updatedAt        DateTime @updatedAt
 }
 
@@ -502,6 +552,9 @@ model Class {
   projectId      String
   project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
   name           String
+  classType      ClassType @default(NOT_ASSIGN)
+  autoAttendance Boolean   @default(false)
+  idCardFileName String?
   numericalOrder Int       @default(0)
   status         Boolean   @default(true)
   deletedAt      DateTime?
@@ -518,6 +571,7 @@ model Class {
   timeSchedules TimeSchedule[]
   feeInvoices   FeeInvoice[]
   feePackages   FeePackage[]
+  admissionCampaigns AdmissionCampaign[]
 
   @@unique([projectId, name])
   @@index([projectId, deletedAt])
@@ -531,6 +585,7 @@ model House {
   class     Class     @relation(fields: [classId], references: [id], onDelete: Restrict)
   code      String
   name      String
+  nickName  String?
   teacherId String?
   teacher   Teacher?  @relation(fields: [teacherId], references: [id], onDelete: SetNull)
   shift     Shift     @default(DAY)
@@ -559,11 +614,15 @@ model Subject {
   class         Class     @relation(fields: [classId], references: [id], onDelete: Restrict)
   code          String?
   name          String
+  // Every group the subject applies to; `group` keeps the first one so
+  // existing readers that expect a single value keep working.
+  groups        GroupType[]
   group         GroupType @default(COMMON)
   bindSubjectId String?
   bindSubject   Subject?  @relation("BoundSubject", fields: [bindSubjectId], references: [id], onDelete: SetNull)
   boundSubjects Subject[] @relation("BoundSubject")
   improveAmount Decimal   @default(0) @db.Decimal(12, 2)
+  numericalOrder Int      @default(0)
   status        Boolean   @default(true)
   deletedAt     DateTime?
   createdAt     DateTime  @default(now())
@@ -596,6 +655,7 @@ model SubjectMarkingOption {
   convertPass      Decimal? @db.Decimal(6, 2)
   includeClassTest Boolean  @default(false)
   order            Int      @default(0)
+  status           Boolean  @default(true)
 
   @@unique([projectId, subjectId, componentKey])
 }
@@ -639,14 +699,30 @@ model Teacher {
   code           String
   name           String
   nameBangla     String?
+  fatherName     String?
+  motherName     String?
+  gender         Gender?
+  dob            DateTime?
   designation    String?
+  department     String?
   mobile         String?
   email          String?
   joinDate       DateTime?
   punchCode      String?
+  nid            String?
+  religion       Religion?
+  bloodGroup     BloodGroup?
+  idCardStatus   String?
+  idCardPrintCount Int     @default(0)
   numericalOrder Int       @default(0)
   photoUrl       String?
   address        String?
+  presentVillage String?
+  presentDistrict String?
+  presentThana   String?
+  permanentVillage String?
+  permanentDistrict String?
+  permanentThana String?
   status         Boolean   @default(true)
   deletedAt      DateTime?
   createdAt      DateTime  @default(now())
@@ -659,6 +735,7 @@ model Teacher {
   classTests      ClassTestExam[]
   attendances     TeacherAttendance[]
   leaveApps       LeaveApplication[]
+  bookIssues      BookIssue[]
 
   @@unique([projectId, code])
   @@index([projectId, status, deletedAt])
@@ -670,13 +747,31 @@ model Staff {
   project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
   code           String
   name           String
+  nameBangla     String?
+  fatherName     String?
+  motherName     String?
+  gender         Gender?
+  dob            DateTime?
   designation    String?
   mobile         String?
   email          String?
   joinDate       DateTime?
+  previousInstituteName String?
+  punchCode      String?
+  nid            String?
+  religion       Religion?
+  bloodGroup     BloodGroup?
+  idCardStatus   String?
+  idCardPrintCount Int     @default(0)
   numericalOrder Int       @default(0)
   photoUrl       String?
   address        String?
+  presentVillage String?
+  presentDistrict String?
+  presentThana   String?
+  permanentVillage String?
+  permanentDistrict String?
+  permanentThana String?
   status         Boolean   @default(true)
   deletedAt      DateTime?
   createdAt      DateTime  @default(now())
@@ -733,15 +828,50 @@ model Student {
   bloodGroup        BloodGroup?
   nid               String?
   birthCertNo       String?
+  nickName          String?
+  fatherNameBangla  String?
+  fatherNid         String?
+  fatherOccupation  String?
+  fatherMobile      String?
+  motherNameBangla  String?
+  motherNid         String?
+  motherOccupation  String?
+  motherMobile      String?
+  familyYearlyIncome Decimal? @db.Decimal(12, 2)
+  email             String?
+  previousInstituteName String?
+  classRegistrationNumber String?
+  boardRegistration String?
+  boardRoll         String?
   photoUrl          String?
   presentAddress    String?
   permanentAddress  String?
+  presentVillage    String?
+  presentDistrict   String?
+  presentThana      String?
+  presentPostOffice String?
+  presentHoldingNumber String?
+  permanentVillage  String?
+  permanentDistrict String?
+  permanentThana    String?
+  permanentPostOffice String?
+  permanentHoldingNumber String?
   formEdit          Int           @default(0)
   tcReason          String?
   tcDate            DateTime?
   testimonialIssued Boolean       @default(false)
   testimonialSerial String?
   testimonialDate   DateTime?
+  publicExamName    String?
+  publicExamGroup   String?
+  publicExamRoll    String?
+  publicExamRegistration String?
+  publicExamSession String?
+  publicExamPassingYear String?
+  publicExamGpa     String?
+  publicExamGrade   String?
+  idCardStatus      String?
+  idCardPrintCount  Int          @default(0)
   deletedAt         DateTime?
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
@@ -759,6 +889,8 @@ model Student {
   feeInvoices     FeeInvoice[]
   feeTransactions FeeTransaction[]
   feeWaivers      FeeWaiver[]
+  leaveApplications LeaveApplication[]
+  bookIssues      BookIssue[]
 
   @@unique([projectId, code])
   @@index([projectId, classId, houseId, status, deletedAt])
@@ -807,6 +939,8 @@ model LeaveApplication {
   user       User        @relation("LeaveUser", fields: [userId], references: [id], onDelete: Cascade)
   teacherId  String?
   teacher    Teacher?    @relation(fields: [teacherId], references: [id], onDelete: SetNull)
+  studentId  String?
+  student    Student?    @relation(fields: [studentId], references: [id], onDelete: SetNull)
   startDate  DateTime
   endDate    DateTime
   reason     String
@@ -818,6 +952,7 @@ model LeaveApplication {
   updatedAt  DateTime    @updatedAt
 
   @@index([projectId, status])
+  @@index([projectId, studentId])
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -1283,4 +1418,176 @@ model FeeWaiver {
   createdAt  DateTime    @default(now())
 
   @@index([projectId, studentId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Tenant — library
+// ─────────────────────────────────────────────────────────────
+
+model Book {
+  id              String   @id @default(cuid())
+  projectId       String
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title           String
+  author          String?
+  isbn            String?
+  category        String?
+  totalCopies     Int      @default(1)
+  availableCopies Int      @default(1)
+  shelf           String?
+  status          Boolean  @default(true)
+  deletedAt       DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  issues BookIssue[]
+
+  @@index([projectId, deletedAt])
+}
+
+model BookIssue {
+  id         String         @id @default(cuid())
+  projectId  String
+  project    Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  bookId     String
+  book       Book           @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  studentId  String?
+  student    Student?       @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  teacherId  String?
+  teacher    Teacher?       @relation(fields: [teacherId], references: [id], onDelete: SetNull)
+  issuedAt   DateTime       @default(now())
+  dueDate    DateTime?
+  returnedAt DateTime?
+  returnNote String?
+  status     BookIssueStatus @default(ISSUED)
+
+  @@index([projectId, status])
+  @@index([projectId, studentId])
+  @@index([projectId, teacherId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Tenant — messaging
+// ─────────────────────────────────────────────────────────────
+
+model MessageTemplate {
+  id        String        @id @default(cuid())
+  projectId String
+  project   Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name      String
+  channel   MessageChannel @default(SMS)
+  body      String
+  deletedAt DateTime?
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  logs MessageLog[]
+
+  @@index([projectId])
+}
+
+model MessageLog {
+  id         String          @id @default(cuid())
+  projectId  String
+  project    Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  channel    MessageChannel  @default(SMS)
+  recipient  String
+  body       String
+  status     MessageStatus   @default(QUEUED)
+  reference  String?
+  error      String?
+  templateId String?
+  template   MessageTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  sentById   String?
+  createdAt  DateTime        @default(now())
+
+  @@index([projectId, createdAt])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Tenant — ID cards
+// ─────────────────────────────────────────────────────────────
+
+model IdCardTemplate {
+  id            String      @id @default(cuid())
+  projectId     String
+  project       Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name          String
+  targetType    IdCardTarget @default(STUDENT)
+  backgroundUrl String?
+  layout        Json?
+  isDefault     Boolean     @default(false)
+  deletedAt     DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([projectId, targetType])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Tenant — admissions
+// ─────────────────────────────────────────────────────────────
+
+model AdmissionCampaign {
+  id          String   @id @default(cuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  classId     String
+  class       Class    @relation(fields: [classId], references: [id], onDelete: Restrict)
+  name        String
+  description String?
+  fee         Decimal  @default(0) @db.Decimal(12, 2)
+  startDate   DateTime?
+  endDate     DateTime?
+  isPublished Boolean  @default(false)
+  formId      String?
+  form        AdmissionForm? @relation(fields: [formId], references: [id], onDelete: SetNull)
+  deletedAt   DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  applicants AdmissionApplicant[]
+
+  @@index([projectId, deletedAt])
+}
+
+model AdmissionForm {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name      String
+  config    Json
+  deletedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  campaigns AdmissionCampaign[]
+
+  @@index([projectId])
+}
+
+model AdmissionApplicant {
+  id              String          @id @default(cuid())
+  projectId       String
+  project         Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  campaignId      String
+  campaign        AdmissionCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  name            String
+  mobile          String
+  guardianMobile  String?
+  email           String?
+  photoUrl        String?
+  className       String?
+  roll            Int?
+  studentCode     String?
+  amountPaid      Decimal         @default(0) @db.Decimal(12, 2)
+  txnId           String?
+  status          AdmissionStatus @default(PENDING)
+  form            Json?
+  syncedStudentId String?
+  deletedAt       DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([projectId, campaignId, status])
 }

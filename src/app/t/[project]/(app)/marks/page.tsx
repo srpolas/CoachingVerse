@@ -21,10 +21,32 @@ export default async function MarksPage({
   const { examId = "", subjectId = "" } = await searchParams;
   const project = await getProjectBySlug(slug);
   if (!project) notFound();
-  await requireTenantSession(project);
+  const session = await requireTenantSession(project);
+
+  // Teachers only see exams and subjects they teach.
+  let allowedSubjectIds: string[] | null = null;
+  let allowedClassIds: string[] | null = null;
+  if (session.role === "TEACHER") {
+    const user = await prisma.user.findFirst({
+      where: { id: session.sub, projectId: project.id },
+      select: { teacherId: true },
+    });
+    const assignments = user?.teacherId
+      ? await prisma.subjectTeacher.findMany({
+          where: { projectId: project.id, teacherId: user.teacherId },
+          select: { subjectId: true, subject: { select: { classId: true } } },
+        })
+      : [];
+    allowedSubjectIds = assignments.map((row) => row.subjectId);
+    allowedClassIds = [...new Set(assignments.map((row) => row.subject.classId))];
+  }
 
   const exams = await prisma.exam.findMany({
-    where: { projectId: project.id, deletedAt: null },
+    where: {
+      projectId: project.id,
+      deletedAt: null,
+      ...(allowedClassIds ? { classId: { in: allowedClassIds } } : {}),
+    },
     orderBy: { createdAt: "desc" },
     include: { class: { select: { name: true } } },
   });
@@ -32,7 +54,11 @@ export default async function MarksPage({
   const selectedExam = exams.find((exam) => exam.id === examId);
   const examSubjects = selectedExam
     ? await prisma.examSubject.findMany({
-        where: { projectId: project.id, examId: selectedExam.id },
+        where: {
+          projectId: project.id,
+          examId: selectedExam.id,
+          ...(allowedSubjectIds ? { subjectId: { in: allowedSubjectIds } } : {}),
+        },
         include: { subject: true },
         orderBy: { createdAt: "asc" },
       })

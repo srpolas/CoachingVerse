@@ -1,87 +1,76 @@
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/layout";
-import { RecordForm } from "@/components/forms/record-form";
-import { saveSubject } from "@/server/actions/academic";
+import { SubjectForm } from "@/components/academic/subject-form";
 import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
+import { defaultComponentRows } from "@/lib/academic";
+
+export const metadata = { title: "Add subject" };
 
 export default async function NewSubjectPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ project: string }>;
+  searchParams: Promise<{ classId?: string }>;
 }) {
   const slug = (await params).project;
+  const { classId = "" } = await searchParams;
   const project = await getProjectBySlug(slug);
   if (!project) notFound();
   await requireTenantSession(project);
 
-  const [classes, subjects] = await Promise.all([
+  const [classes, subjects, teachers] = await Promise.all([
     prisma.class.findMany({
       where: { projectId: project.id, deletedAt: null },
-      orderBy: { numericalOrder: "asc" },
+      orderBy: [{ numericalOrder: "asc" }, { name: "asc" }],
+      include: {
+        _count: { select: { subjects: { where: { deletedAt: null } } } },
+      },
     }),
     prisma.subject.findMany({
       where: { projectId: project.id, deletedAt: null },
-      include: { class: { select: { name: true } } },
+      select: { id: true, name: true, code: true, classId: true },
+      orderBy: { name: "asc" },
+    }),
+    prisma.teacher.findMany({
+      where: { projectId: project.id, deletedAt: null, status: true },
+      select: { id: true, name: true, code: true },
       orderBy: { name: "asc" },
     }),
   ]);
+
+  const initialClass = classes.find((cls) => cls.id === classId) ?? classes[0];
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Add subject"
-        description="Default CQ/MCQ components are created; adjust them on the subject page."
+        description="One save sets the basic details, the assessment components and the teachers in charge."
       />
-      <RecordForm
-        action={saveSubject}
-        cancelHref="/subjects"
-        submitLabel="Create subject"
-        fields={[
-          {
-            name: "classId",
-            label: "Class",
-            type: "select",
-            required: true,
-            options: classes.map((cls) => ({ value: cls.id, label: cls.name })),
-          },
-          { name: "name", label: "Subject name", required: true },
-          { name: "code", label: "Subject code", placeholder: "Optional" },
-          {
-            name: "group",
-            label: "Group",
-            type: "select",
-            defaultValue: "COMMON",
-            options: [
-              { value: "COMMON", label: "Common" },
-              { value: "SCIENCE", label: "Science" },
-              { value: "HUMANITIES", label: "Humanities" },
-              { value: "BUSINESS_STUDIES", label: "Business studies" },
-            ],
-          },
-          {
-            name: "bindSubjectId",
-            label: "Bound subject (combined paper)",
-            type: "select",
-            options: [
-              { value: "", label: "None" },
-              ...subjects.map((subject) => ({
-                value: subject.id,
-                label: `${subject.class.name} — ${subject.name}`,
-              })),
-            ],
-            hint: "Two papers can be bound so they count as one GPA subject.",
-          },
-          {
-            name: "improveAmount",
-            label: "Improvement fee",
-            type: "number",
-            step: "0.01",
-            defaultValue: 0,
-          },
-          { name: "status", label: "Active", type: "checkbox", defaultValue: true },
-        ]}
+      <SubjectForm
+        initial={{
+          id: null,
+          classId: initialClass?.id ?? "",
+          name: "",
+          code: null,
+          groups: [],
+          bindSubjectId: null,
+          improveAmount: 0,
+          numericalOrder: (initialClass?._count.subjects ?? 0) + 1,
+          status: true,
+          teacherIds: [],
+          components: defaultComponentRows(),
+        }}
+        classes={classes.map((cls) => ({
+          id: cls.id,
+          name: cls.name,
+          subjectCount: cls._count.subjects,
+        }))}
+        subjects={subjects}
+        teachers={teachers}
+        cancelHref={classId ? `/subjects?classId=${classId}` : "/subjects"}
       />
     </div>
   );
