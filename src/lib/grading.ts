@@ -1,6 +1,6 @@
 /**
- * Bangladesh school grading engine — ported from legacy
- * OldCode/Models/Entities/ExamMark.cs and ExamReportsController.
+ * Bangladesh school grading engine — component conversion, individual
+ * passing, fourth-subject bonus, bound papers, GPA and merit ordering.
  *
  * Rules:
  *  - Absent => total 0, grade F, GP 0.
@@ -241,7 +241,7 @@ export type Rankable = {
   totalMarks: number;
 };
 
-/** Pass first, GPA desc, total desc, roll asc — legacy merit ordering. */
+/** Merit ranking: pass first, GPA desc, total desc, roll asc. */
 export function rankStudents<T extends Rankable>(rows: T[]): Array<T & { position: number }> {
   const sorted = [...rows].sort((a, b) => {
     if (a.status !== b.status) return a.status === "PASS" ? -1 : 1;

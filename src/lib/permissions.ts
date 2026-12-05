@@ -11,7 +11,7 @@ export type ModulePermission = {
 
 export type PermissionMap = Record<string, ModulePermission>;
 
-/** Legacy SCSchooling module keys (UsersController.AllModules). */
+/** Permission module keys, grouped by functional area. */
 export const MODULES = [
   { key: "Students", label: "Students", group: "Academic" },
   { key: "Teachers", label: "Teachers", group: "Academic" },
@@ -61,7 +61,7 @@ function make(
 
 const ALL_FULL = Object.fromEntries(MODULE_KEYS.map((k) => [k, FULL]));
 
-/** Default permission matrix, ported from legacy UsersController.GetDefaultCrudForRole. */
+/** Default CRUD permission matrix per role. */
 export function defaultPermissions(role: TenantRole): PermissionMap {
   switch (role) {
     case "ADMIN":

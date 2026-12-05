@@ -1,8 +1,6 @@
 # CoachingVerse
 
-A modern, multi-tenant school / coaching management platform — a React (Next.js) rebuild of the legacy **SCSchooling** ASP.NET Core MVC system, plus a new **SuperAdmin SaaS layer** where projects are sold by **student and teacher seat counts**.
-
-The legacy application is preserved read-only in `OldCode/` as the behavioural reference.
+A multi-tenant school / coaching management platform built with Next.js, Prisma and PostgreSQL. Every institution gets its own branded tenant workspace, while a separate **SuperAdmin SaaS layer** sells projects by **student and teacher seat counts**.
 
 ---
 
@@ -140,14 +138,14 @@ The legacy application is preserved read-only in `OldCode/` as the behavioural r
 
 - Two isolated JWT cookie realms: `cv_platform` and `cv_tenant`.
 - Tenant roles: `ADMIN`, `PRINCIPAL`, `TEACHER`, `STUDENT`, `EXAM_COMMITTEE`, `LIBRARIAN`, `OFFICE_CLERK`.
-- 29 permission modules × view/add/edit/delete in `RolePermission`, seeded from the legacy matrix; all server actions call `requireActionPermission`.
+- 29 permission modules × view/add/edit/delete in `RolePermission`, seeded with a default matrix for every role; all server actions call `requireActionPermission`.
 
 ### Quotas
 
 - The SuperAdmin sets student/teacher quotas on the subscription; invoices are calculated from sold seats, not current usage.
 - `assertQuota()` blocks student/teacher creation (and reactivation) with `QuotaExceededError`; the tenant UI shows usage meters and offers a quota-increase request that the SuperAdmin can approve.
 
-### Grading (ported from legacy)
+### Grading
 
 - Component conversion: `raw / componentTotal × convertTo` when configured.
 - Individual passing fails the subject if any enabled component is below its pass mark.
@@ -161,7 +159,7 @@ The legacy application is preserved read-only in `OldCode/` as the behavioural r
 
 - Monthly bills are unique per student/month/year; generation creates invoice items, a debit ledger entry and increases the account balance.
 - Manual payments create credit entries, update the invoice paid/status and reduce the balance; waivers reduce the invoice/account.
-- Payments are invoice-allocated (unlike the legacy global balance-only accounting) and overpayment is rejected.
+- Payments are invoice-allocated, so each payment settles a specific bill; overpayment is rejected.
 
 ---
 
@@ -208,8 +206,3 @@ A baseline SQL migration is generated in `prisma/migrations/00000000000000_init/
 5. Configure object storage for uploads (the local driver writes to `public/uploads`; S3 is the next hardening step).
 6. Add rate limiting/reCAPTCHA on login before public launch.
 
----
-
-## Legacy reference
-
-`OldCode/` contains the original ASP.NET Core 8 MVC application (controllers, views, entities, services, docs) and its `REACT_TRANSFORMATION_GUIDE.md`, `API_ROUTES_CATALOG.txt`, and feature log. It is not part of the build.
