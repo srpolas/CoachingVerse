@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   calculateSubject,
   computeOverallResult,
+  gradeBoundGroup,
   gradeForPercentage,
   rankStudents,
   type OverallSubjectOutcome,
@@ -203,6 +204,70 @@ describe("computeOverallResult", () => {
     expect(result.totalMarks).toBe(70);
     expect(result.gpa).toBe(4);
     expect(result.compulsoryCount).toBe(1);
+  });
+});
+
+describe("gradeBoundGroup", () => {
+  const paper = (overrides: Partial<OverallSubjectOutcome>) => ({
+    subjectId: "paper",
+    type: "MAJOR" as const,
+    totalMark: 0,
+    fullMark: 100,
+    gradePoint: 0,
+    passed: false,
+    overallPassMark: 33,
+    passingType: "INDIVIDUAL" as const,
+    components: [],
+    ...overrides,
+  });
+  const parts = (cq: number | null, mcq: number | null) => [
+    { key: "CQ", raw: cq, converted: cq ?? 0, passMark: 23 },
+    { key: "MCQ", raw: mcq, converted: mcq ?? 0, passMark: 10 },
+  ];
+
+  it("lets a strong paper carry a weak one, component by component", () => {
+    // Paper 1 alone fails the CQ pass mark (10 < 23); together the papers
+    // clear every combined pass mark.
+    const result = gradeBoundGroup([
+      paper({ components: parts(10, 20), totalMark: 30 }),
+      paper({ components: parts(60, 25), totalMark: 85 }),
+    ]);
+    // 115 of 200 is 57.5%, a B: passed, though paper 1 alone would fail.
+    expect(result.totalMark).toBe(115);
+    expect(result.grade).toBe("B");
+    expect(result.gradePoint).toBe(3);
+    expect(result.passed).toBe(true);
+  });
+
+  it("fails when a component is below its combined pass mark", () => {
+    // CQ 10 + 20 = 30 against a combined pass mark of 46.
+    const result = gradeBoundGroup([
+      paper({ components: parts(10, 30), totalMark: 40 }),
+      paper({ components: parts(20, 30), totalMark: 50 }),
+    ]);
+    expect(result.grade).toBe("F");
+    expect(result.passed).toBe(false);
+  });
+
+  it("fails when either paper was absent", () => {
+    const result = gradeBoundGroup([
+      paper({ components: parts(70, 30), totalMark: 100, absent: true }),
+      paper({ components: parts(70, 30), totalMark: 100 }),
+    ]);
+    expect(result.passed).toBe(false);
+  });
+
+  it("grades against the combined overall pass marks", () => {
+    // 36 + 36 of 200: the pair passes at 36%.
+    const base = { passingType: "OVERALL" as const, overallPassMark: 36 };
+    expect(
+      gradeBoundGroup([paper({ ...base, totalMark: 30 }), paper({ ...base, totalMark: 39 })])
+        .grade,
+    ).toBe("F");
+    expect(
+      gradeBoundGroup([paper({ ...base, totalMark: 31 }), paper({ ...base, totalMark: 41 })])
+        .gradePoint,
+    ).toBe(1);
   });
 });
 

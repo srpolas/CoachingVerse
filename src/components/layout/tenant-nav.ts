@@ -100,7 +100,8 @@ export function buildTenantNav(
           : []),
         ...(can(permissions, "ExamReports", "view")
           ? [
-              { href: "/results", label: "Results", icon: "reports" },
+              { href: "/results", label: "Tabulation sheet", icon: "reports" },
+              { href: "/standings", label: "Standings", icon: "reports" },
               { href: "/reports", label: "Exam reports", icon: "reports" },
             ]
           : []),

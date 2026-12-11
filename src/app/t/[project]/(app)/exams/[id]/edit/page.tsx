@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/layout";
 import { RecordForm } from "@/components/forms/record-form";
+import { ConnectedExamsEditor } from "@/components/exams/connected-exams-editor";
 import { examFormFields } from "@/lib/exam-forms";
 import { saveExam } from "@/server/actions/exams";
 import { prisma } from "@/lib/db";
@@ -31,6 +32,27 @@ export default async function EditExamPage({
     where: { projectId: project.id, deletedAt: null },
     orderBy: { numericalOrder: "asc" },
   });
+  // Only other main exams of the class can be added into a combined result.
+  const connectable = await prisma.exam.findMany({
+    where: {
+      projectId: project.id,
+      classId: exam.classId,
+      deletedAt: null,
+      category: "MAIN",
+      isCombined: false,
+      id: { not: exam.id },
+    },
+    include: { class: { select: { name: true } } },
+    orderBy: { startDate: "desc" },
+  });
+  const connectedInitial = Array.isArray(exam.connectedExamIds)
+    ? (exam.connectedExamIds as Array<{ examId?: string; weight?: number }>)
+        .map((item) => ({
+          examId: String(item.examId ?? ""),
+          weight: Number(item.weight),
+        }))
+        .filter((item) => item.examId && exam.id !== item.examId)
+    : [];
   // Subjects and marks belong to one class, so the class is fixed once either
   // exists.
   const fixedClass = exam._count.subjects > 0 || exam._count.marks > 0;
@@ -69,8 +91,23 @@ export default async function EditExamPage({
             closeDate: toDateInputValue(exam.closeDate),
             resultSheetName: exam.resultSheetName,
             isVisible: exam.isVisible,
+            isCombined: exam.isCombined,
           },
         })}
+        footer={
+          exam.category === "MODEL_TEST" ? undefined : (
+            <div id="combined">
+              <ConnectedExamsEditor
+                exams={connectable.map((item) => ({
+                  id: item.id,
+                  label: item.resultSheetName || item.name,
+                  className: item.class.name,
+                }))}
+                initial={connectedInitial}
+              />
+            </div>
+          )
+        }
       />
     </div>
   );

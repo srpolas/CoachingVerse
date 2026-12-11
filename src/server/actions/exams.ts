@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import type { TenantSession } from "@/lib/auth/session";
-import type { PassingType, Prisma } from "@prisma/client";
+import { Prisma, type PassingType } from "@prisma/client";
 import { calculateSubject, type SubjectConfig } from "@/lib/grading";
 import { entryClosedReason } from "@/lib/exam-entry";
 import { assertTeacherOwnsSubject } from "@/lib/marks-access";
@@ -153,6 +153,46 @@ export async function saveExam(
     if (duplicateCode) {
       return { error: `Another exam already uses the code ${code}.` };
     }
+    // A combined (year final) result adds up other exams of the class by weight.
+    const isCombined = bool(formData, "isCombined");
+    const connected: Array<{ examId: string; weight: number }> = [];
+    if (isCombined) {
+      for (const item of formData.getAll("connected").map(String)) {
+        const [examId, rawWeight] = item.split(":");
+        const weight = Number(rawWeight);
+        if (!examId || !Number.isFinite(weight) || weight <= 0 || weight > 100) {
+          return { error: "Give every added exam a share between 1 and 100." };
+        }
+        connected.push({ examId, weight });
+      }
+      if (connected.length === 0) {
+        return {
+          error:
+            "Choose at least one exam for the combined result, or untick “Combined result”.",
+        };
+      }
+      connected.splice(6);
+      const linked = await prisma.exam.findMany({
+        where: {
+          projectId: session.projectId,
+          classId,
+          deletedAt: null,
+          id: { in: connected.map((item) => item.examId), ...(id ? { not: id } : {}) },
+        },
+        select: { id: true, isCombined: true },
+      });
+      if (linked.length !== connected.length) {
+        return { error: "Every added exam must be another exam of this class." };
+      }
+      if (linked.some((exam) => exam.isCombined)) {
+        return { error: "A combined result cannot add up another combined result." };
+      }
+      const total = connected.reduce((sum, item) => sum + item.weight, 0);
+      if (connected.length >= 2 && Math.abs(total - 100) > 0.001) {
+        return { error: "The shares of the added exams must add up to 100." };
+      }
+    }
+
     const data = {
       code,
       name,
@@ -163,6 +203,8 @@ export async function saveExam(
       closeDate: dateOnly(formData, "closeDate"),
       resultSheetName: optionalText(formData, "resultSheetName"),
       isVisible: bool(formData, "isVisible"),
+      isCombined,
+      connectedExamIds: isCombined ? connected : Prisma.DbNull,
     };
 
     if (id) {
@@ -619,6 +661,11 @@ export async function saveMarks(
       where: { id: examId, projectId: session.projectId, deletedAt: null },
     });
     if (!exam) return { error: "Exam not found." };
+    if (exam.isCombined) {
+      return {
+        error: "A combined result is calculated from the exams it adds up; enter marks there.",
+      };
+    }
     const closed = entryClosedReason(exam, session.role);
     if (closed) return { error: closed };
 

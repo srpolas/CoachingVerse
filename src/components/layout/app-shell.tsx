@@ -228,7 +228,7 @@ export function AppShell({
         </div>
       </aside>
 
-      <div className="lg:pl-64">
+      <div className="lg:pl-64 print:pl-0">
         <header className="no-print sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-border bg-background/80 px-4 backdrop-blur lg:px-6">
           <Button
             variant="ghost"
@@ -266,7 +266,7 @@ export function AppShell({
             {kind === "platform" ? "SuperAdmin" : "Project panel"}
           </div>
         </header>
-        <main className="mx-auto w-full max-w-7xl space-y-6 p-4 lg:p-6">
+        <main className="mx-auto w-full max-w-7xl space-y-6 p-4 lg:p-6 print:mx-0 print:max-w-none print:p-0">
           {children}
         </main>
       </div>

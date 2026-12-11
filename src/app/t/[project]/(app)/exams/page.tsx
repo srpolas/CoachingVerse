@@ -145,6 +145,7 @@ export default async function ExamsPage({
                   {!exam.isVisible ? (
                     <Badge tone="warning">Hidden from lists</Badge>
                   ) : null}
+                  {exam.isCombined ? <Badge tone="info">Combined result</Badge> : null}
                 </TD>
                 <TD>{exam.class.name}</TD>
                 <TD className="text-muted-foreground">

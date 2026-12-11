@@ -10,6 +10,7 @@ export type ExamFormInitial = {
   closeDate: string;
   resultSheetName: string | null;
   isVisible: boolean;
+  isCombined?: boolean;
 };
 
 /**
@@ -87,6 +88,13 @@ export function examFormFields(
       label: "Name on transcripts",
       placeholder: "Leave blank to use the exam name",
       defaultValue: initial?.resultSheetName ?? "",
+    },
+    {
+      name: "isCombined",
+      label: "Combined result — add up other exams by weight",
+      type: "checkbox",
+      defaultValue: initial?.isCombined ?? false,
+      hint: "Marks are entered in the added exams; this exam's result is calculated.",
     },
     {
       name: "isVisible",

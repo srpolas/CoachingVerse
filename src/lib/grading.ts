@@ -130,6 +130,17 @@ export function calculateSubject(
 
 export type StudentSubjectType = "MAJOR" | "FOURTH" | "ADDITIONAL";
 
+/** How one student did on one component (paper part) of a subject. */
+export type ComponentOutcome = {
+  key: string;
+  /** Mark as written on the paper, before conversion. */
+  raw: number | null;
+  /** Mark after conversion into the subject total. */
+  converted: number;
+  /** Mark needed to pass this component on its own. */
+  passMark: number | null;
+};
+
 export type OverallSubjectOutcome = {
   subjectId: string;
   type: StudentSubjectType;
@@ -137,8 +148,16 @@ export type OverallSubjectOutcome = {
   fullMark: number;
   gradePoint: number;
   passed: boolean;
+  /** Letter grade of a bound pair's combined result. */
+  grade?: string;
+  /** True when the student was absent for this subject. */
+  absent?: boolean;
   /** Identifies a bound (two-paper) subject pair; both papers share this key. */
   boundGroup?: string;
+  /** The three fields below let a bound pair be graded on its combined marks. */
+  overallPassMark?: number;
+  passingType?: "OVERALL" | "INDIVIDUAL";
+  components?: ComponentOutcome[];
 };
 
 export type OverallResult = {
@@ -150,6 +169,60 @@ export type OverallResult = {
   fourthBonusGp: number;
   combined: OverallSubjectOutcome[];
 };
+
+/**
+ * Grades a bound (two-paper) subject on the combined marks of its papers.
+ *
+ * The pair fails when a paper was absent, when either paper is marked
+ * component-by-component and the papers together fall short of a component's
+ * combined pass mark, or when the combined percentage is below the combined
+ * overall pass percentage. Otherwise the usual grade bands apply, so one
+ * strong paper can carry a weaker one.
+ */
+export function gradeBoundGroup(
+  group: OverallSubjectOutcome[],
+): Pick<SubjectResult, "totalMark" | "percentage" | "grade" | "gradePoint" | "passed"> & {
+  fullMark: number;
+} {
+  const totalMark = round2(group.reduce((s, o) => s + o.totalMark, 0));
+  const fullMark = round2(group.reduce((s, o) => s + o.fullMark, 0)) || 200;
+  const percentage = round2((totalMark / fullMark) * 100);
+  const passMark = round2(group.reduce((s, o) => s + (o.overallPassMark ?? 0), 0));
+  const passPercentage = passMark > 0 ? (passMark / fullMark) * 100 : 33;
+
+  let failed = group.some((o) => o.absent);
+  if (!failed) {
+    if (group.every((o) => o.components)) {
+      if (group.some((o) => o.passingType === "INDIVIDUAL")) {
+        const keys = new Set(group.flatMap((o) => o.components?.map((c) => c.key) ?? []));
+        for (const key of keys) {
+          let required = 0;
+          let obtained = 0;
+          for (const outcome of group) {
+            for (const component of outcome.components ?? []) {
+              if (component.key !== key) continue;
+              required += component.passMark ?? 0;
+              obtained += component.raw ?? 0;
+            }
+          }
+          if (required > 0 && obtained < required) {
+            failed = true;
+            break;
+          }
+        }
+      }
+      if (!failed) failed = percentage < passPercentage;
+    } else {
+      // Without component detail each paper must pass on its own.
+      failed = group.some((o) => !o.passed) || percentage < passPercentage;
+    }
+  }
+
+  const { grade, gradePoint } = failed
+    ? { grade: "F", gradePoint: 0 }
+    : gradeForPercentage(percentage, passPercentage);
+  return { totalMark, fullMark, percentage, grade, gradePoint, passed: !failed };
+}
 
 /**
  * Combines bound-subject pairs, applies the 4th-subject rules and computes GPA.
@@ -174,17 +247,10 @@ export function computeOverallResult(
   }
 
   for (const [groupKey, group] of boundGroups) {
-    const totalMark = round2(group.reduce((s, o) => s + o.totalMark, 0));
-    const fullMark = round2(group.reduce((s, o) => s + o.fullMark, 0)) || 100;
-    const percentage = round2((totalMark / fullMark) * 100);
-    const { grade, gradePoint } = gradeForPercentage(percentage);
     combined.push({
       subjectId: groupKey,
       type: group[0]?.type ?? "MAJOR",
-      totalMark,
-      fullMark,
-      gradePoint,
-      passed: group.every((o) => o.passed) && grade !== "F",
+      ...gradeBoundGroup(group),
       boundGroup: groupKey,
     });
   }

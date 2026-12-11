@@ -44,6 +44,7 @@ export function RecordForm({
   cancelHref,
   hidden,
   intro,
+  footer,
 }: {
   action: (prev: FormState, formData: FormData) => Promise<FormState>;
   fields: RecordField[];
@@ -51,6 +52,8 @@ export function RecordForm({
   cancelHref?: string;
   hidden?: Record<string, string>;
   intro?: React.ReactNode;
+  /** Extra controls shown under the fields, e.g. a list with its own inputs. */
+  footer?: React.ReactNode;
 }) {
   const [state, formAction, pending] = useActionState<FormState, FormData>(
     action,
@@ -174,6 +177,8 @@ export function RecordForm({
           );
         })}
       </div>
+
+      {footer}
 
       <div className="flex items-center gap-2">
         <Button type="submit" disabled={pending}>

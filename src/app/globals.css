@@ -61,6 +61,25 @@
   }
 }
 
+/* Printed documents: plain black rules and type that survives printing. */
+.print-sheet {
+  background: #fff;
+  color: #0f172a;
+}
+.print-table th,
+.print-table td {
+  border: 1px solid #334155;
+  padding: 4px 6px;
+}
+.page-break {
+  break-after: page;
+  page-break-after: always;
+}
+.avoid-break {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
 @media print {
   .no-print {
     display: none !important;
@@ -68,5 +87,12 @@
   body {
     background: white !important;
     color: black !important;
+  }
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  thead {
+    display: table-header-group;
   }
 }

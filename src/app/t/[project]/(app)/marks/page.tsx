@@ -47,6 +47,8 @@ export default async function MarksPage({
     where: {
       projectId: project.id,
       deletedAt: null,
+      // A combined result is calculated from other exams, not entered.
+      isCombined: false,
       ...(allowedClassIds ? { classId: { in: allowedClassIds } } : {}),
     },
     orderBy: { createdAt: "desc" },

@@ -35,6 +35,7 @@ import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
 import { canUser, requireTenantSession } from "@/lib/auth/guards";
 import { entryClosedReason } from "@/lib/exam-entry";
+import { resultTerms } from "@/lib/results";
 import {
   applyClassTestMarks,
   deleteExamSubject,
@@ -107,6 +108,17 @@ export default async function ExamDetailPage({
     ]);
   const canEdit = await canUser(session, "Exams", "edit");
 
+  // The exams a combined result adds up, for the heading.
+  const termPlan = resultTerms(exam);
+  const termExams =
+    termPlan.length > 0
+      ? await prisma.exam.findMany({
+          where: { projectId: project.id, id: { in: termPlan.map((term) => term.examId) } },
+          select: { id: true, name: true },
+        })
+      : [];
+  const termNames = new Map(termExams.map((term) => [term.id, term.name]));
+
   const enteredBySubject = new Map(
     markCounts.map((row) => [row.subjectId, row._count._all]),
   );
@@ -160,11 +172,13 @@ export default async function ExamDetailPage({
           .join(" · ")}
         actions={
           <>
-            <Link href={`/marks?examId=${exam.id}`}>
-              <Button>
-                <ClipboardList className="h-4 w-4" /> Mark entry
-              </Button>
-            </Link>
+            {exam.isCombined ? null : (
+              <Link href={`/marks?examId=${exam.id}`}>
+                <Button>
+                  <ClipboardList className="h-4 w-4" /> Mark entry
+                </Button>
+              </Link>
+            )}
             <Link href={`/results?examId=${exam.id}`}>
               <Button variant="outline">
                 <FileText className="h-4 w-4" /> Results
@@ -204,6 +218,14 @@ export default async function ExamDetailPage({
             : "No entry deadline"}
         </Badge>
         <Badge tone="outline">{exam._count.marks} marks saved</Badge>
+        {exam.isCombined ? (
+          <Badge tone="info">
+            Combined result of{" "}
+            {termPlan
+              .map((term) => `${termNames.get(term.examId) ?? "this exam"} [${term.weight}%]`)
+              .join(" & ")}
+          </Badge>
+        ) : null}
       </div>
 
       {closedFor ? (
@@ -340,6 +362,7 @@ export default async function ExamDetailPage({
                             }}
                           />
                         ) : null}
+                        {exam.isCombined ? null : (
                         <details className="mt-2 text-xs">
                           <summary className="cursor-pointer text-muted-foreground">
                             Class-test carry-over
@@ -365,15 +388,18 @@ export default async function ExamDetailPage({
                             />
                           </div>
                         </details>
+                        )}
                       </TD>
                       <TD>
                         <div className="flex flex-col items-end gap-2">
-                          <Link
-                            href={`/marks?examId=${exam.id}&subjectId=${examSubject.subjectId}`}
-                            className="text-sm font-medium text-primary hover:underline"
-                          >
-                            Enter marks
-                          </Link>
+                          {exam.isCombined ? null : (
+                            <Link
+                              href={`/marks?examId=${exam.id}&subjectId=${examSubject.subjectId}`}
+                              className="text-sm font-medium text-primary hover:underline"
+                            >
+                              Enter marks
+                            </Link>
+                          )}
                           {canEdit ? (
                             <>
                               <RegradeButton
