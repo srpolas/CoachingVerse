@@ -19,8 +19,9 @@ import {
   importStudentsCsv,
   saveOrgSettings,
 } from "@/server/actions/settings";
-import { saveTenantSettings } from "@/server/actions/tenant-settings";
+import { TenantSettingsForm } from "@/components/settings/tenant-settings-form";
 import { loadAdmitCardSettings } from "@/lib/exam-documents";
+import { loadCarryPercent } from "@/lib/tenant-settings";
 import { money } from "@/lib/utils";
 
 export const metadata = { title: "Settings" };
@@ -35,10 +36,11 @@ export default async function SettingsPage({
   if (!project) notFound();
   await requireTenantSession(project);
 
-  const [settings, usage, admitCard] = await Promise.all([
+  const [settings, usage, admitCard, carryPercent] = await Promise.all([
     prisma.projectSetting.findUnique({ where: { projectId: project.id } }),
     getQuotaUsage(project.id),
     loadAdmitCardSettings(project.id),
+    loadCarryPercent(project.id),
   ]);
 
   return (
@@ -176,6 +178,34 @@ export default async function SettingsPage({
         </CardContent>
       </Card>
 
+      <Card id="class-tests">
+        <CardHeader>
+          <CardTitle>Class tests</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            How class tests feed the main exam they are linked to.
+          </p>
+        </CardHeader>
+        <CardContent>
+          <TenantSettingsForm
+            group="classTest"
+            submitLabel="Save class test settings"
+            fields={[
+              {
+                name: "carryPercent",
+                label: "Share of the class-test average carried into the exam (%)",
+                type: "number",
+                min: 1,
+                max: 100,
+                step: "0.01",
+                required: true,
+                defaultValue: carryPercent,
+                hint: "100 carries the whole average. The exam page carries class tests in with this share.",
+              },
+            ]}
+          />
+        </CardContent>
+      </Card>
+
       <Card id="admit-cards">
         <CardHeader>
           <CardTitle>Admit cards</CardTitle>
@@ -185,18 +215,9 @@ export default async function SettingsPage({
           </p>
         </CardHeader>
         <CardContent>
-          <RecordForm
-            action={saveTenantSettings}
+          <TenantSettingsForm
+            group="admitCard"
             submitLabel="Save admit card settings"
-            namePrefix={{ text: "setting", checkbox: "bool" }}
-            clearOnSuccess={false}
-            hidden={{
-              keys: "admitCard.pageSize,admitCard.margin",
-              boolKeys:
-                "admitCard.showHeader,admitCard.showAddress,admitCard.showPhoto,admitCard.enableDownload",
-              returnPath: "/settings",
-              section: "admitCard",
-            }}
             fields={[
               {
                 name: "showHeader",

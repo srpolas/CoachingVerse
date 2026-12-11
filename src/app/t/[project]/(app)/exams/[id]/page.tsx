@@ -26,18 +26,18 @@ import {
   TR,
   Table,
 } from "@/components/ui/table";
-import { RecordForm } from "@/components/forms/record-form";
 import { ConfirmForm } from "@/components/forms/confirm-form";
+import { CarryClassTestButton } from "@/components/exams/carry-class-test-button";
 import { ExamSubjectEditor } from "@/components/exams/exam-subject-editor";
 import { AddExamSubjectForm } from "@/components/exams/add-exam-subject-form";
 import { RegradeButton } from "@/components/exams/regrade-button";
 import { prisma } from "@/lib/db";
+import { loadCarryPercent } from "@/lib/tenant-settings";
 import { getProjectBySlug } from "@/lib/tenant";
 import { canUser, requireTenantSession } from "@/lib/auth/guards";
 import { entryClosedReason } from "@/lib/exam-entry";
 import { resultTerms } from "@/lib/results";
 import {
-  applyClassTestMarks,
   deleteExamSubject,
   toggleExamFlag,
 } from "@/server/actions/exams";
@@ -77,7 +77,7 @@ export default async function ExamDetailPage({
   if (!exam) notFound();
 
   const usedSubjects = new Set(exam.subjects.map((subject) => subject.subjectId));
-  const [availableSubjects, students, enrollments, markCounts] =
+  const [availableSubjects, students, enrollments, markCounts, linkedTests, carryPercent] =
     await Promise.all([
       prisma.subject.findMany({
         where: {
@@ -105,8 +105,17 @@ export default async function ExamDetailPage({
         where: { projectId: project.id, examId: exam.id },
         _count: { _all: true },
       }),
+      prisma.classTestExam.groupBy({
+        by: ["subjectId"],
+        where: { projectId: project.id, mainExamId: exam.id, deletedAt: null },
+        _count: { _all: true },
+      }),
+      loadCarryPercent(project.id),
     ]);
   const canEdit = await canUser(session, "Exams", "edit");
+  const linkedTestsBySubject = new Map(
+    linkedTests.map((row) => [row.subjectId, row._count._all]),
+  );
 
   // The exams a combined result adds up, for the heading.
   const termPlan = resultTerms(exam);
@@ -367,25 +376,27 @@ export default async function ExamDetailPage({
                           <summary className="cursor-pointer text-muted-foreground">
                             Class-test carry-over
                           </summary>
-                          <div className="mt-2">
-                            <RecordForm
-                              action={applyClassTestMarks}
-                              submitLabel="Apply class-test marks"
-                              hidden={{
-                                examId: exam.id,
-                                subjectId: examSubject.subjectId,
-                              }}
-                              fields={[
-                                {
-                                  name: "percent",
-                                  label: "Percent of class-test average",
-                                  type: "number",
-                                  min: 1,
-                                  max: 100,
-                                  defaultValue: 100,
-                                },
-                              ]}
+                          <div className="mt-2 space-y-2">
+                            <p className="text-muted-foreground">
+                              {(linkedTestsBySubject.get(examSubject.subjectId) ?? 0)} linked
+                              class test{(linkedTestsBySubject.get(examSubject.subjectId) ?? 0) === 1 ? "" : "s"} ·{" "}
+                              {carryPercent}% of each student&apos;s average goes into the
+                              components flagged &ldquo;include class test&rdquo;. Only tests for
+                              the student&apos;s group and section count, and an absence counts
+                              as zero.
+                            </p>
+                            <CarryClassTestButton
+                              examId={exam.id}
+                              subjectId={examSubject.subjectId}
+                              linkedTests={linkedTestsBySubject.get(examSubject.subjectId) ?? 0}
+                              percent={carryPercent}
                             />
+                            <Link
+                              href="/settings#class-tests"
+                              className="inline-block font-medium text-primary hover:underline"
+                            >
+                              Change the percentage in Settings
+                            </Link>
                           </div>
                         </details>
                         )}

@@ -76,3 +76,10 @@ export function settingJson<T>(
     return fallback;
   }
 }
+
+/** How much of a class-test average carries into the main exam, in percent. */
+export async function loadCarryPercent(projectId: string): Promise<number> {
+  const settings = await getTenantSettings(projectId, ["classTest.carryPercent"]);
+  const percent = settingNumber(settings, "classTest.carryPercent", 100);
+  return percent > 0 && percent <= 100 ? percent : 100;
+}

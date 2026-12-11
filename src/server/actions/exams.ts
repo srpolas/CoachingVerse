@@ -8,6 +8,8 @@ import { Prisma, type PassingType } from "@prisma/client";
 import { calculateSubject, type SubjectConfig } from "@/lib/grading";
 import { entryClosedReason } from "@/lib/exam-entry";
 import { assertTeacherOwnsSubject } from "@/lib/marks-access";
+import { carriedMark } from "@/lib/class-test-carry";
+import { loadCarryPercent } from "@/lib/tenant-settings";
 import {
   auditTenant,
   bool,
@@ -805,10 +807,13 @@ export async function toggleExamFlag(formData: FormData): Promise<void> {
 }
 
 /**
- * Carries class-test averages into the main exam. Each student's mean
- * percentage across the class tests for this subject is scaled by `percent`
- * and written into the components flagged "include class test"; other
- * components keep their entered marks, then the subject is regraded.
+ * Carries class-test marks into one subject of an exam. Only the class tests
+ * linked to this exam for that subject count, and for each student only those
+ * for their group and section. Every test is scaled to the full mark of each
+ * component flagged "include class test", absent or missing marks count as
+ * zero, and the mean is reduced to the percentage set in the class-test
+ * settings. Other components keep their entered marks; the subject is then
+ * regraded.
  */
 export async function applyClassTestMarks(
   _prev: FormState,
@@ -819,18 +824,24 @@ export async function applyClassTestMarks(
     await requireActionPermission(session, "Marks", "edit");
     const examId = text(formData, "examId");
     const subjectId = text(formData, "subjectId");
-    const percent = decimal(formData, "percent", 100);
 
     const deniedCarry = await assertTeacherOwnsSubject(session, subjectId);
     if (deniedCarry) return { error: deniedCarry };
 
-    if (!Number.isFinite(percent) || percent <= 0 || percent > 100) {
-      return { error: "Percent must be between 1 and 100." };
-    }
     const exam = await prisma.exam.findFirst({
       where: { id: examId, projectId: session.projectId, deletedAt: null },
+      select: {
+        id: true,
+        classId: true,
+        isCombined: true,
+        entryDisabled: true,
+        closeDate: true,
+      },
     });
     if (!exam) return { error: "Exam not found." };
+    if (exam.isCombined) {
+      return { error: "A combined result has no marks of its own to carry class tests into." };
+    }
     const closedForCarry = entryClosedReason(exam, session.role);
     if (closedForCarry) return { error: closedForCarry };
 
@@ -846,74 +857,118 @@ export async function applyClassTestMarks(
       return { error: "No component is flagged to include class test marks." };
     }
 
+    const percent = await loadCarryPercent(session.projectId);
     const tests = await prisma.classTestExam.findMany({
       where: {
         projectId: session.projectId,
+        mainExamId: exam.id,
         subjectId,
-        classId: exam.classId,
         deletedAt: null,
       },
       include: { marks: true },
     });
-    const totals = new Map<string, { sum: number; count: number }>();
-    for (const test of tests) {
-      const fullMark = Number(test.fullMark);
-      if (fullMark <= 0) continue;
-      for (const mark of test.marks) {
-        if (mark.isAbsent) continue;
-        const entry = totals.get(mark.studentId) ?? { sum: 0, count: 0 };
-        entry.sum += (Number(mark.marks) / fullMark) * 100;
-        entry.count += 1;
-        totals.set(mark.studentId, entry);
-      }
+    if (tests.length === 0) {
+      return { error: "No class test is linked to this exam for this subject." };
     }
-    if (totals.size === 0) {
-      return { error: "No class-test marks found for this subject." };
-    }
+
+    // The students who sit the subject: the class roster, narrowed to the
+    // component's section and group when it has either.
+    const students = (await prisma.student.findMany({
+      where: {
+        projectId: session.projectId,
+        classId: exam.classId,
+        status: "ACTIVE",
+        deletedAt: null,
+        ...(examSubject.houseId ? { houseId: examSubject.houseId } : {}),
+        ...(examSubject.group && examSubject.group !== "COMMON"
+          ? { group: examSubject.group }
+          : {}),
+      },
+      include: { subjects: { select: { subjectId: true } } },
+      orderBy: { roll: "asc" },
+    })).filter(
+      (student) =>
+        student.subjects.length === 0 ||
+        student.subjects.some((row) => row.subjectId === subjectId),
+    );
+
+    const carryTests = tests.map((row) => ({
+      id: row.id,
+      group: row.group,
+      houseId: row.houseId,
+      fullMark: Number(row.fullMark),
+    }));
+    const carryMarks = tests.flatMap((row) =>
+      row.marks.map((mark) => ({
+        classTestExamId: row.id,
+        studentId: mark.studentId,
+        marks: mark.marks == null ? null : Number(mark.marks),
+        isAbsent: mark.isAbsent,
+      })),
+    );
 
     const existingMarks = await prisma.examMark.findMany({
       where: { projectId: session.projectId, examId, subjectId },
       include: { details: true },
     });
     const existingByStudent = new Map(existingMarks.map((mark) => [mark.studentId, mark]));
-
     const config = subjectConfig(examSubject);
 
     let updated = 0;
     await prisma.$transaction(async (tx) => {
-      for (const [studentId, total] of totals) {
-        const average = total.sum / total.count;
-        const scaled = (average * percent) / 100;
-        const existing = existingByStudent.get(studentId);
+      for (const student of students) {
+        const who = { id: student.id, houseId: student.houseId, group: student.group };
+        const existing = existingByStudent.get(student.id);
         const existingByKey = new Map(
           (existing?.details ?? []).map((detail) => [detail.componentKey, detail.marks]),
         );
         const marks: Record<string, number | null> = {};
+        let carries = false;
         for (const component of examSubject.components) {
-          marks[component.componentKey] = component.includeClassTest
-            ? Math.round(Number(component.totalMark) * (scaled / 100) * 100) / 100
-            : existingByKey.has(component.componentKey)
+          if (!component.includeClassTest) {
+            marks[component.componentKey] = existingByKey.has(component.componentKey)
               ? Number(existingByKey.get(component.componentKey))
               : null;
+            continue;
+          }
+          const carried = carriedMark(
+            carryTests,
+            carryMarks,
+            who,
+            Number(component.totalMark),
+            percent,
+          );
+          if (carried == null) {
+            // No linked test counts for this student; leave the component as entered.
+            marks[component.componentKey] = existingByKey.has(component.componentKey)
+              ? Number(existingByKey.get(component.componentKey))
+              : null;
+            continue;
+          }
+          marks[component.componentKey] = carried;
+          carries = true;
         }
+        // Nothing to write when no test counted and no mark was entered.
+        if (!carries && !existing) continue;
+
         const result = calculateSubject(
           config,
           Object.entries(marks).map(([key, value]) => ({ key, marks: value })),
-          false,
+          existing?.isAbsent ?? false,
         );
         const mark = await tx.examMark.upsert({
           where: {
             projectId_examId_studentId_subjectId: {
               projectId: session.projectId,
               examId,
-              studentId,
+              studentId: student.id,
               subjectId,
             },
           },
           create: {
             projectId: session.projectId,
             examId,
-            studentId,
+            studentId: student.id,
             subjectId,
             totalMark: result.totalMark,
             grade: result.grade,
@@ -947,7 +1002,8 @@ export async function applyClassTestMarks(
     });
     revalidate(session.projectSlug, "marks");
     revalidate(session.projectSlug, "results");
-    return { success: `Class-test marks applied to ${updated} student(s).` };
+    revalidate(session.projectSlug, `exams/${examId}`);
+    return { success: `Class-test marks carried into ${updated} student(s) at ${percent}% of the average.` };
   } catch (error) {
     return { error: errorMessage(error) };
   }
