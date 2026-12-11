@@ -52,7 +52,8 @@ export const STUDENT_SUBJECT_TYPES = [
 
 export type StudentSubjectType = (typeof STUDENT_SUBJECT_TYPES)[number];
 
-export function groupLabel(group: GroupType): string {
+export function groupLabel(group: GroupType | null | undefined): string {
+  if (!group) return "All";
   switch (group) {
     case "COMMON":
       return "Common";

@@ -32,10 +32,10 @@ export function roundAwayFromZero(value: number, decimals = 2): number {
  * The linked tests that count for a student: those for their group (or for
  * every group) and their section (or for every section).
  */
-export function testsForStudent(
-  tests: CarryTest[],
+export function testsForStudent<T extends CarryTest>(
+  tests: T[],
   student: CarryStudent,
-): CarryTest[] {
+): T[] {
   return tests.filter(
     (test) =>
       (!test.group || test.group === "COMMON" || test.group === student.group) &&

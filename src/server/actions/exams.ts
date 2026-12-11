@@ -269,6 +269,114 @@ export async function deleteExam(
   }
 }
 
+/**
+ * Creates or updates a model test. A model test is an exam with category
+ * MODEL_TEST; its students are chosen explicitly rather than by class.
+ */
+export async function saveModelTest(
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  try {
+    const session = await requireActionSession();
+    await requireActionPermission(session, "ModelTestExams", "add");
+    const id = optionalText(formData, "id");
+    const name = text(formData, "name");
+    const classId = text(formData, "classId");
+    if (!name) return { error: "Exam name is required." };
+    if (!classId) return { error: "Select a class." };
+
+    const examClass = await prisma.class.findFirst({
+      where: { id: classId, projectId: session.projectId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!examClass) return { error: "Select a class." };
+
+    const code =
+      optionalText(formData, "code") ??
+      (await nextExamCode(session.projectId, "MODEL_TEST"));
+    const duplicateCode = await prisma.exam.findFirst({
+      where: {
+        projectId: session.projectId,
+        code,
+        ...(id ? { id: { not: id } } : {}),
+      },
+      select: { id: true },
+    });
+    if (duplicateCode) {
+      return { error: `Another exam already uses the code ${code}.` };
+    }
+
+    const data = {
+      name,
+      code,
+      classId,
+      category: "MODEL_TEST" as "MODEL_TEST",
+      startDate: dateOnly(formData, "startDate"),
+      endDate: dateOnly(formData, "endDate"),
+      closeDate: dateOnly(formData, "closeDate"),
+      resultSheetName: optionalText(formData, "resultSheetName"),
+      isVisible: true,
+    };
+
+    if (id) {
+      await requireActionPermission(session, "ModelTestExams", "edit");
+      const current = await prisma.exam.findFirst({
+        where: { id, projectId: session.projectId, deletedAt: null },
+        select: { category: true },
+      });
+      if (!current) return { error: "Model test not found." };
+      if (current.category !== "MODEL_TEST") {
+        return { error: "This exam is not a model test." };
+      }
+      await prisma.exam.update({ where: { id }, data });
+      await auditTenant(session, "UPDATE", "Exam", id, { name });
+      revalidate(session.projectSlug, "exams");
+      return { success: "Model test saved." };
+    }
+
+    const created = await prisma.exam.create({
+      data: { projectId: session.projectId, ...data },
+    });
+    await auditTenant(session, "CREATE", "Exam", created.id, { name, category: "MODEL_TEST" });
+    revalidate(session.projectSlug, "exams");
+    return { success: `Model test created (${name}).` };
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+}
+
+/**
+ * Deletes a model test. Same as deleting a regular exam but with the
+ * model test permission.
+ */
+export async function deleteModelTest(
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  try {
+    const session = await requireActionSession();
+    await requireActionPermission(session, "ModelTestExams", "delete");
+    const id = text(formData, "id");
+    if (!(await tenantOwns(prisma.exam, id, session.projectId))) {
+      return { error: "Model test not found." };
+    }
+    const exam = await prisma.exam.findFirst({
+      where: { id, projectId: session.projectId },
+      select: { category: true },
+    });
+    if (!exam || exam.category !== "MODEL_TEST") {
+      return { error: "This exam is not a model test." };
+    }
+    await prisma.exam.update({ where: { id }, data: { deletedAt: new Date() } });
+    await auditTenant(session, "DELETE", "Exam", id);
+    revalidate(session.projectSlug, "exams");
+    return { success: "Model test deleted." };
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+}
+
 export async function saveExamSubject(
   _prev: FormState,
   formData: FormData,
