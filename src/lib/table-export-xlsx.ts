@@ -1,6 +1,6 @@
 import "server-only";
 import ExcelJS from "exceljs";
-import { expandHeaderRow, type ExportSheet } from "@/lib/table-export";
+import { placeHeaders, type ExportSheet } from "@/lib/table-export";
 
 const THIN = { style: "thin" as const, color: { argb: "FF666666" } };
 const BORDER = { top: THIN, left: THIN, bottom: THIN, right: THIN };
@@ -31,14 +31,12 @@ export async function toXlsx(sheet: ExportSheet): Promise<Buffer> {
   merged(sheet.title, true, 12);
   for (const [label, value] of sheet.meta ?? []) merged(`${label}: ${value}`, false, 9);
 
-  // Header rows. A cell that spans is followed by covered cells, which are
-  // skipped when writing so a merge never overwrites a real value.
-  const covered = new Set<string>();
-  sheet.headers.forEach((headerRow, headerIndex) => {
+  // Header cells are placed around the cells a spanning cell of an earlier
+  // row still occupies, then merged over the area they span.
+  const placements = placeHeaders(sheet.headers, columns);
+  placements.forEach((rowPlacements, headerIndex) => {
     const row = worksheet.getRow(rowIndex + headerIndex);
-    expandHeaderRow(headerRow, columns).forEach((cell, columnIndex) => {
-      const address = `${rowIndex + headerIndex}:${columnIndex}`;
-      if (!cell || covered.has(address)) return;
+    rowPlacements.forEach(({ column: columnIndex, cell }) => {
       const target = row.getCell(columnIndex + 1);
       target.value = cell.text;
       target.font = { bold: true };
@@ -48,13 +46,8 @@ export async function toXlsx(sheet: ExportSheet): Promise<Buffer> {
         pattern: "solid",
         fgColor: { argb: "FFE8E8E8" },
       };
-      const colSpan = Math.max(1, cell.colSpan ?? 1);
-      const rowSpan = Math.max(1, cell.rowSpan ?? 1);
-      for (let r = 0; r < rowSpan; r += 1) {
-        for (let c = 0; c < colSpan; c += 1) {
-          covered.add(`${rowIndex + headerIndex + r}:${columnIndex + c}`);
-        }
-      }
+      const colSpan = Math.max(1, Math.floor(cell.colSpan ?? 1));
+      const rowSpan = Math.max(1, Math.floor(cell.rowSpan ?? 1));
       if (colSpan > 1 || rowSpan > 1) {
         worksheet.mergeCells(
           rowIndex + headerIndex,

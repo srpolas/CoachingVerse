@@ -84,6 +84,8 @@ export default async function ReportsPage({
   const top = results && report === "top" ? topStudents(results, by, topN) : null;
   const grades = results && report === "grades" ? subjectGrades(results, grade) : null;
   const fail = results && report === "fail" ? failReport(results, failType) : null;
+  // Only the chosen report has data.
+  const active = !results ? null : report === "top" ? top : report === "grades" ? grades : fail;
 
   const sheet = (() => {
     if (!results) return null;
@@ -175,7 +177,7 @@ export default async function ReportsPage({
         </ReportFilters>
       </div>
 
-      {!results || !top || !grades || !fail ? (
+      {!results || !active ? (
         <EmptyState
           title="Choose an exam"
           description="Pick a class and an exam to run the reports."
@@ -204,10 +206,10 @@ export default async function ReportsPage({
             </div>
           </div>
 
-          {report === "top" ? (
+          {report === "top" && top ? (
             <TopReport top={top} examId={results.exam.id} topN={topN} />
           ) : null}
-          {report === "grades" ? (
+          {report === "grades" && grades ? (
             <table className="print-table mt-4 w-full border-collapse">
               <thead>
                 <tr>
@@ -241,7 +243,9 @@ export default async function ReportsPage({
               </tbody>
             </table>
           ) : null}
-          {report === "fail" ? <FailReport fail={fail} failType={failType} /> : null}
+          {report === "fail" && fail ? (
+            <FailReport fail={fail} failType={failType} />
+          ) : null}
 
           <div className="mt-12 flex justify-end text-xs">
             <div className="w-48 text-center">

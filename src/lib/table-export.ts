@@ -71,6 +71,39 @@ export function expandHeaderRow(
   return cells.slice(0, columnCount);
 }
 
+/**
+ * Places every header cell on the grid, skipping the cells that a spanning
+ * cell of an earlier header row still occupies.
+ */
+export function placeHeaders(
+  headers: ExportHeaderCell[][],
+  columnCount: number,
+): Array<Array<{ column: number; cell: ExportHeaderCell }>> {
+  const occupied = headers.map(() => Array<boolean>(columnCount).fill(false));
+  return headers.map((row, rowIndex) => {
+    const placements: Array<{ column: number; cell: ExportHeaderCell }> = [];
+    let column = 0;
+    for (const cell of row) {
+      const colSpan = Math.max(1, Math.floor(cell.colSpan ?? 1));
+      const rowSpan = Math.max(1, Math.floor(cell.rowSpan ?? 1));
+      while (column < columnCount && occupied[rowIndex][column]) column += 1;
+      if (column >= columnCount) break;
+      placements.push({ column, cell });
+      for (
+        let r = rowIndex;
+        r < Math.min(headers.length, rowIndex + rowSpan);
+        r += 1
+      ) {
+        for (let c = column; c < Math.min(columnCount, column + colSpan); c += 1) {
+          occupied[r][c] = true;
+        }
+      }
+      column += colSpan;
+    }
+    return placements;
+  });
+}
+
 export function toCsv(sheet: ExportSheet): string {
   const csvCell = (value: ExportCell) => {
     const text = cellText(value);
@@ -82,13 +115,14 @@ export function toCsv(sheet: ExportSheet): string {
   for (const [label, value] of sheet.meta ?? []) {
     lines.push(`${csvCell(label)},${csvCell(value)}`);
   }
-  for (const headerRow of sheet.headers) {
-    lines.push(
-      expandHeaderRow(headerRow, sheet.columnCount)
-        .map((cell) => csvCell(cell?.text ?? ""))
-        .join(","),
-    );
-  }
+  const placed = placeHeaders(sheet.headers, sheet.columnCount);
+  sheet.headers.forEach((headerRow, index) => {
+    const cells: string[] = Array(sheet.columnCount).fill("");
+    for (const { column, cell } of placed[index]) {
+      cells[column] = csvCell(cell.text);
+    }
+    lines.push(cells.join(","));
+  });
   for (const row of sheet.rows) lines.push(row.map(csvCell).join(","));
   // The byte order mark lets Excel open UTF-8 names correctly.
   return BOM + lines.join("\r\n");

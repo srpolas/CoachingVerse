@@ -41,7 +41,8 @@ describe("table export", () => {
     });
     expect(csv.startsWith("\uFEFFDemo School")).toBe(true);
     expect(csv).toContain("Roll,Subjects,");
-    expect(csv).toContain("Bangla,English,\r\n");
+    // The second header row starts after the cell spanning both rows.
+    expect(csv).toContain(",Bangla,English\r\n");
     expect(csv).toContain('"Hossain, Jr.",1,');
   });
 
