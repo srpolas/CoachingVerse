@@ -32,6 +32,34 @@ export function rollInRange(roll: number, range: string | null): boolean {
 }
 
 /**
+ * Tidies a roll range to the form it is kept in, e.g. "1-30, 45, 7", or null
+ * when any part is not a roll number or a run of rolls. Runs are written
+ * lowest first.
+ */
+export function normalizeRollRange(range: string): string | null {
+  const parts: string[] = [];
+  for (const piece of range.split(/[,;]/)) {
+    const segment = piece.trim();
+    if (!segment) continue;
+    const bounds = segment.split("-").map((value) => value.trim());
+    const single = bounds.length === 1 ? Number(bounds[0]) : NaN;
+    if (Number.isInteger(single) && single > 0) {
+      parts.push(String(single));
+      continue;
+    }
+    if (
+      bounds.length !== 2 ||
+      !bounds.every((value) => /^\d+$/.test(value) && Number(value) > 0)
+    ) {
+      return null;
+    }
+    const [low, high] = [Number(bounds[0]), Number(bounds[1])].sort((a, b) => a - b);
+    parts.push(low === high ? String(low) : `${low}-${high}`);
+  }
+  return parts.length > 0 ? parts.join(",") : null;
+}
+
+/**
  * Finds the room a student was allocated to. An allocation applies when each
  * of its section, gender and religion limits is empty or matches and the roll
  * is in range. When several apply, the most specific one wins: gender, then

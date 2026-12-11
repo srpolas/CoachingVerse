@@ -1,124 +1,114 @@
 import { notFound } from "next/navigation";
+import Link from "next/link";
 import { EmptyState, PageHeader } from "@/components/ui/layout";
 import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/input";
 import { PrintButton } from "@/components/print-button";
-import { prisma } from "@/lib/db";
+import { SeatTokenGrid, type SeatToken } from "@/components/print/seat-tokens";
+import { ReportFilters } from "@/components/results/report-filters";
+import { DocumentFilterControls } from "@/components/exams/document-filter-controls";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
-import { formatDate } from "@/lib/utils";
+import { documentFilters, loadExamDocuments } from "@/lib/exam-documents";
+import { filterStudents, studentRoom } from "@/lib/exam-sheets";
+import { reportOptions, reportOrg } from "@/lib/report-data";
 
 export const metadata = { title: "Seat tokens" };
+
+type Query = {
+  classId?: string;
+  examId?: string;
+  houseId?: string;
+  group?: string;
+  gender?: string;
+  religion?: string;
+};
 
 export default async function SeatTokensPage({
   params,
   searchParams,
 }: {
   params: Promise<{ project: string }>;
-  searchParams: Promise<{ examId?: string }>;
+  searchParams: Promise<Query>;
 }) {
-  const slug = (await params).project;
-  const { examId = "" } = await searchParams;
+  const { project: slug } = await params;
+  const {
+    classId = "",
+    examId = "",
+    houseId = "",
+    group = "",
+    gender = "",
+    religion = "",
+  } = await searchParams;
   const project = await getProjectBySlug(slug);
   if (!project) notFound();
   await requireTenantSession(project);
 
-  const exams = await prisma.exam.findMany({
-    where: { projectId: project.id, deletedAt: null },
-    include: { class: { select: { name: true } } },
-    orderBy: { createdAt: "desc" },
-  });
-  const exam = exams.find((row) => row.id === examId);
+  const options = await reportOptions(project.id);
+  const data = examId ? await loadExamDocuments(project.id, examId) : null;
+  // An exam of another institution must not print.
+  if (examId && !data) notFound();
 
-  const tokens = exam
-    ? await prisma.examToken.findMany({
-        where: { projectId: project.id, examId: exam.id },
-        include: {
-          student: {
-            include: {
-              house: { select: { name: true } },
-              class: { select: { name: true } },
-            },
-          },
-        },
-        orderBy: { tokenNumber: "asc" },
-      })
+  const students = data
+    ? filterStudents(data.students, documentFilters({ houseId, group, gender, religion }))
     : [];
+  const org = data ? await reportOrg(project.id) : null;
 
-  const orgName = project.settings?.orgName ?? project.name;
+  // The seat number is the roll; the room comes from the exam's allocations.
+  const tokens: SeatToken[] = students.map((student) => ({
+    key: student.id,
+    org: org?.name || project.name,
+    exam: data!.exam.sheetName,
+    className: data!.exam.className,
+    section: student.houseName,
+    roll: student.roll,
+    room: studentRoom(data!.routines, student),
+    name: student.name,
+    code: student.code,
+  }));
 
   return (
     <div className="space-y-6">
-      <div className="no-print">
+      <div className="no-print space-y-4">
         <PageHeader
           title="Seat tokens"
-          description="Printable token slips for an exam."
-          actions={exam ? <PrintButton label="Print tokens" /> : undefined}
+          description="Slips to hand out at the door: seat number, room and student."
+          actions={
+            tokens.length > 0 ? (
+              <>
+                <Link href={`/admit-cards?examId=${data!.exam.id}`}>
+                  <Button variant="outline">Admit cards</Button>
+                </Link>
+                <PrintButton label="Print tokens" />
+              </>
+            ) : undefined
+          }
         />
-
-        <form method="get" className="flex flex-wrap items-center gap-2">
-          <Select name="examId" defaultValue={examId} className="w-72">
-            <option value="">Select an exam</option>
-            {exams.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.class.name} — {row.name}
-              </option>
-            ))}
-          </Select>
-          <Button type="submit" variant="outline">
-            Load tokens
-          </Button>
-        </form>
+        <ReportFilters
+          classes={options.classes}
+          exams={options.exams}
+          sections={options.sections}
+          value={{ classId, examId, houseId, group }}
+          submitLabel="Show tokens"
+        >
+          <DocumentFilterControls value={{ gender, religion }} />
+        </ReportFilters>
+        {data ? (
+          <p className="text-sm text-muted-foreground">
+            {tokens.length} token{tokens.length === 1 ? "" : "s"} for {data.exam.sheetName} ·{" "}
+            {data.exam.className}. A room shows on a token only after the
+            rolls are allocated on the routines page.
+          </p>
+        ) : null}
       </div>
 
-      {exam ? (
+      {data ? (
         tokens.length === 0 ? (
           <EmptyState
-            title="No tokens yet"
-            description="Generate admit cards for this exam first — tokens are created with them."
+            title="No students found"
+            description="No active student matches the chosen exam and filters."
           />
         ) : (
-          <>
-            <div className="no-print text-sm text-muted-foreground">
-              {tokens.length} token(s) for {exam.name} · {exam.class.name}
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2 print:grid-cols-2">
-              {tokens.map((token) => (
-                <div
-                  key={token.id}
-                  className="rounded-xl border border-border bg-card p-4 print:border-black"
-                >
-                  <p className="text-center text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    {orgName}
-                  </p>
-                  <p className="mt-1 text-center text-sm font-medium">
-                    {exam.name} — {exam.class.name}
-                  </p>
-                  <div className="mt-3 space-y-1 text-sm">
-                    <p className="font-semibold">{token.student.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      Roll {token.student.roll} ·{" "}
-                      {token.student.house?.name ?? "—"}
-                    </p>
-                    {exam.startDate ? (
-                      <p className="text-xs text-muted-foreground">
-                        {formatDate(exam.startDate)}
-                        {exam.endDate ? ` – ${formatDate(exam.endDate)}` : ""}
-                      </p>
-                    ) : null}
-                  </div>
-                  <p className="mt-3 border-t border-dashed border-border pt-2 text-center">
-                    <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
-                      Seat token
-                    </span>
-                    <span className="ml-2 font-mono text-lg font-bold">
-                      {token.tokenNumber}
-                    </span>
-                  </p>
-                </div>
-              ))}
-            </div>
-          </>
+          <SeatTokenGrid tokens={tokens} />
         )
       ) : null}
     </div>

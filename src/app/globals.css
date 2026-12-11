@@ -95,4 +95,102 @@
   thead {
     display: table-header-group;
   }
+  /* One printed page per sheet or token page. */
+  .sheet-page,
+  .token-page {
+    break-after: page;
+    page-break-after: always;
+  }
+  .sheet-page:last-child,
+  .token-page:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+}
+
+/* A blank mark input sheet. The controls on the page resize the variables. */
+.mark-table {
+  table-layout: fixed;
+  font-size: var(--sheet-font);
+}
+.mark-table th,
+.mark-table td {
+  height: calc(var(--sheet-font) + 14px);
+  padding: 1px 2px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.mark-table th {
+  background: #f2f2f2;
+  font-size: calc(var(--sheet-font) - 1px);
+}
+.sheet-page {
+  background: #fff;
+  color: #000;
+}
+
+/* Seat tokens: a grid of identical slips, several to a page. */
+.token-grid {
+  --token-cols: 3;
+  --token-rows: 5;
+  --token-gap: 1mm;
+  --token-page-height: 287mm;
+  --token-page-margin: 5mm;
+  background: #fff;
+  color: #000;
+}
+.token-page {
+  display: grid;
+  grid-template-columns: repeat(var(--token-cols), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--token-rows), minmax(0, 1fr));
+  height: calc(var(--token-page-height) - 2 * var(--token-page-margin));
+}
+.token-cell {
+  min-width: 0;
+  padding: var(--token-gap);
+}
+.seat-token {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid #000;
+  background: #fff;
+  padding: 4px;
+  text-align: center;
+}
+.token-grid[data-hide-exam="true"] .token-exam,
+.token-grid[data-hide-class="true"] .token-class,
+.token-grid[data-hide-section="true"] .token-section,
+.token-grid[data-hide-name="true"] .token-name,
+.token-grid[data-hide-id="true"] .token-id,
+.token-grid[data-hide-room="true"] .token-room {
+  display: none;
+}
+
+/* An admit card: one to a page, or two side by side. */
+.admit-card {
+  position: relative;
+  overflow: hidden;
+  border: 4px solid #1e2a5a;
+  background: #fff;
+  color: #111;
+  padding: 14px;
+}
+.admit-card.two-in-one {
+  display: flex;
+  flex-direction: column;
+  border-width: 2px;
+  min-height: 138mm;
+}
+.admit-card .watermark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 45%;
+  max-width: 420px;
+  transform: translate(-50%, -50%) rotate(-30deg);
+  opacity: 0.05;
+  pointer-events: none;
 }

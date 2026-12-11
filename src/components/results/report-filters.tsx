@@ -43,7 +43,10 @@ export function ReportFilters({
   /** Further controls, such as the report type. */
   children?: React.ReactNode;
 }) {
-  const [classId, setClassId] = useState(value.classId);
+  // A link may carry an exam without its class; the exam then names the class.
+  const [classId, setClassId] = useState(
+    value.classId || exams.find((exam) => exam.id === value.examId)?.classId || "",
+  );
   const [examId, setExamId] = useState(value.examId);
   const [houseId, setHouseId] = useState(value.houseId);
 

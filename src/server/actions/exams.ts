@@ -953,48 +953,7 @@ export async function applyClassTestMarks(
   }
 }
 
-// ─── Routines / admit cards ────────────────────────────────────────────
-
-export async function saveRoutine(
-  _prev: FormState,
-  formData: FormData,
-): Promise<FormState> {
-  try {
-    const session = await requireActionSession();
-    await requireActionPermission(session, "ExamRoutines", "add");
-    const examId = text(formData, "examId");
-    const subjectId = optionalText(formData, "subjectId");
-    const examDate = dateOnly(formData, "examDate");
-    if (!examId || !examDate) return { error: "Exam and date are required." };
-    if (!(await tenantOwns(prisma.exam, examId, session.projectId))) {
-      return { error: "Exam not found." };
-    }
-    if (subjectId) {
-      const subject = await prisma.subject.findFirst({
-        where: { id: subjectId, projectId: session.projectId, deletedAt: null },
-        select: { id: true },
-      });
-      if (!subject) return { error: "Subject not found." };
-    }
-
-    const created = await prisma.examRoutine.create({
-      data: {
-        projectId: session.projectId,
-        examId,
-        subjectId,
-        examDate,
-        startTime: optionalText(formData, "startTime"),
-        endTime: optionalText(formData, "endTime"),
-        roomNo: optionalText(formData, "roomNo"),
-      },
-    });
-    await auditTenant(session, "CREATE", "ExamRoutine", created.id, { examId });
-    revalidate(session.projectSlug, "routines");
-    return { success: "Routine entry saved." };
-  } catch (error) {
-    return { error: errorMessage(error) };
-  }
-}
+// ─── Routines ─────────────────────────────────────────────────────────
 
 export async function deleteRoutine(
   _prev: FormState,
@@ -1009,78 +968,16 @@ export async function deleteRoutine(
     }
     await prisma.examRoutine.delete({ where: { id } });
     await auditTenant(session, "DELETE", "ExamRoutine", id);
-    revalidate(session.projectSlug, "routines");
-    return { success: "Routine entry removed." };
-  } catch (error) {
-    return { error: errorMessage(error) };
-  }
-}
-
-export async function generateAdmitCards(
-  _prev: FormState,
-  formData: FormData,
-): Promise<FormState> {
-  try {
-    const session = await requireActionSession();
-    await requireActionPermission(session, "AdmitCards", "add");
-    const examId = text(formData, "examId");
-    const exam = await prisma.exam.findFirst({
-      where: { id: examId, projectId: session.projectId, deletedAt: null },
-    });
-    if (!exam) return { error: "Exam not found." };
-
-    const students = await prisma.student.findMany({
-      where: {
-        projectId: session.projectId,
-        classId: exam.classId,
-        status: "ACTIVE",
-        deletedAt: null,
-      },
-      orderBy: { roll: "asc" },
-    });
-    if (students.length === 0) return { error: "No active students in this class." };
-
-    let generated = 0;
-    await prisma.$transaction(async (tx) => {
-      for (const student of students) {
-        await tx.admitCard.upsert({
-          where: {
-            projectId_examId_studentId: {
-              projectId: session.projectId,
-              examId,
-              studentId: student.id,
-            },
-          },
-          create: {
-            projectId: session.projectId,
-            examId,
-            studentId: student.id,
-            cardNumber: `${exam.code}-${String(student.roll).padStart(3, "0")}`,
-          },
-          update: {},
-        });
-        await tx.examToken.upsert({
-          where: {
-            projectId_examId_studentId: {
-              projectId: session.projectId,
-              examId,
-              studentId: student.id,
-            },
-          },
-          create: {
-            projectId: session.projectId,
-            examId,
-            studentId: student.id,
-            tokenNumber: String(student.roll).padStart(4, "0"),
-          },
-          update: {},
-        });
-        generated += 1;
-      }
-    });
-    await auditTenant(session, "GENERATE", "AdmitCard", examId, { generated });
-    revalidate(session.projectSlug, "admit-cards");
-    return { success: `Generated ${generated} admit cards and seat tokens.` };
+    for (const path of [
+      "routines",
+      "routines/print",
+      "admit-cards",
+      "admit-cards/print",
+      "admit-cards/tokens",
+    ]) {
+      revalidate(session.projectSlug, path);
+    }
+    return { success: "Entry removed." };
   } catch (error) {
     return { error: errorMessage(error) };
   }

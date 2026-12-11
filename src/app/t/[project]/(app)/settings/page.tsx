@@ -19,6 +19,8 @@ import {
   importStudentsCsv,
   saveOrgSettings,
 } from "@/server/actions/settings";
+import { saveTenantSettings } from "@/server/actions/tenant-settings";
+import { loadAdmitCardSettings } from "@/lib/exam-documents";
 import { money } from "@/lib/utils";
 
 export const metadata = { title: "Settings" };
@@ -33,9 +35,10 @@ export default async function SettingsPage({
   if (!project) notFound();
   await requireTenantSession(project);
 
-  const [settings, usage] = await Promise.all([
+  const [settings, usage, admitCard] = await Promise.all([
     prisma.projectSetting.findUnique({ where: { projectId: project.id } }),
     getQuotaUsage(project.id),
+    loadAdmitCardSettings(project.id),
   ]);
 
   return (
@@ -169,6 +172,75 @@ export default async function SettingsPage({
                 the billing page.
               </p>
             }
+          />
+        </CardContent>
+      </Card>
+
+      <Card id="admit-cards">
+        <CardHeader>
+          <CardTitle>Admit cards</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            What appears on an admit card, the paper it prints on, and whether
+            students may download their own.
+          </p>
+        </CardHeader>
+        <CardContent>
+          <RecordForm
+            action={saveTenantSettings}
+            submitLabel="Save admit card settings"
+            namePrefix={{ text: "setting", checkbox: "bool" }}
+            clearOnSuccess={false}
+            hidden={{
+              keys: "admitCard.pageSize,admitCard.margin",
+              boolKeys:
+                "admitCard.showHeader,admitCard.showAddress,admitCard.showPhoto,admitCard.enableDownload",
+              returnPath: "/settings",
+              section: "admitCard",
+            }}
+            fields={[
+              {
+                name: "showHeader",
+                label: "Show the institution header",
+                type: "checkbox",
+                defaultValue: admitCard.showHeader,
+              },
+              {
+                name: "showAddress",
+                label: "Show the address and contact",
+                type: "checkbox",
+                defaultValue: admitCard.showAddress,
+              },
+              {
+                name: "showPhoto",
+                label: "Show the student photo",
+                type: "checkbox",
+                defaultValue: admitCard.showPhoto,
+              },
+              {
+                name: "enableDownload",
+                label: "Let students download their own card",
+                type: "checkbox",
+                defaultValue: admitCard.enableDownload,
+              },
+              {
+                name: "pageSize",
+                label: "Paper size",
+                type: "select",
+                options: [
+                  { value: "A4", label: "A4" },
+                  { value: "Letter", label: "Letter" },
+                  { value: "Legal", label: "Legal" },
+                ],
+                defaultValue: admitCard.pageSize,
+              },
+              {
+                name: "margin",
+                label: "Print margin",
+                placeholder: "10mm",
+                hint: "A size such as 10mm, 1cm or 0.5in",
+                defaultValue: admitCard.margin,
+              },
+            ]}
           />
         </CardContent>
       </Card>

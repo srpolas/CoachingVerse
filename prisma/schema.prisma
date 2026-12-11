@@ -1153,7 +1153,9 @@ model ExamRoutine {
   exam      Exam      @relation(fields: [examId], references: [id], onDelete: Cascade)
   subjectId String?
   subject   Subject?  @relation(fields: [subjectId], references: [id], onDelete: SetNull)
-  examDate  DateTime  @db.Date
+  // A row with a subject holds its exam date and time. A row without one is a
+  // room allocation (section, gender, religion and roll range) and has no date.
+  examDate  DateTime? @db.Date
   startTime String?
   endTime   String?
   roomNo    String?

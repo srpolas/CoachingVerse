@@ -45,6 +45,8 @@ export function RecordForm({
   hidden,
   intro,
   footer,
+  namePrefix,
+  clearOnSuccess,
 }: {
   action: (prev: FormState, formData: FormData) => Promise<FormState>;
   fields: RecordField[];
@@ -54,6 +56,13 @@ export function RecordForm({
   intro?: React.ReactNode;
   /** Extra controls shown under the fields, e.g. a list with its own inputs. */
   footer?: React.ReactNode;
+  /**
+   * Posted in front of each field name, e.g. "setting" for `setting.name`;
+   * switches may use their own, e.g. `namePrefix={{ text: "setting", checkbox: "bool" }}`.
+   */
+  namePrefix?: string | { text?: string; checkbox?: string };
+  /** Clears the fields after a successful save; create forms clear, edits keep. */
+  clearOnSuccess?: boolean;
 }) {
   const [state, formAction, pending] = useActionState<FormState, FormData>(
     action,
@@ -63,8 +72,16 @@ export function RecordForm({
   // user typed on a rejected save and keep controlled fields in step with state.
   const formRef = useRef<HTMLFormElement>(null);
   const rememberValues = useActionFormSync(formRef, state, {
-    clearOnSuccess: !hidden?.id,
+    clearOnSuccess: clearOnSuccess ?? !hidden?.id,
   });
+
+  const nameOf = (field: RecordField) => {
+    const prefix =
+      (typeof namePrefix === "string"
+        ? namePrefix
+        : (field.type === "checkbox" ? namePrefix?.checkbox : namePrefix?.text)) ?? "";
+    return prefix ? `${prefix}.${field.name}` : field.name;
+  };
 
   return (
     <form
@@ -104,7 +121,7 @@ export function RecordForm({
               >
                 <input
                   id={id}
-                  name={field.name}
+                  name={nameOf(field)}
                   type="checkbox"
                   defaultChecked={Boolean(field.defaultValue)}
                   className="h-4 w-4 rounded border-input"
@@ -126,7 +143,7 @@ export function RecordForm({
               {field.type === "textarea" ? (
                 <Textarea
                   id={id}
-                  name={field.name}
+                  name={nameOf(field)}
                   required={field.required}
                   placeholder={field.placeholder}
                   defaultValue={
@@ -136,7 +153,7 @@ export function RecordForm({
               ) : field.type === "file" ? (
                 <input
                   id={id}
-                  name={field.name}
+                  name={nameOf(field)}
                   type="file"
                   accept={field.accept ?? "image/*"}
                   className="block w-full rounded-lg border border-input bg-background px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-1 file:text-sm"
@@ -144,7 +161,7 @@ export function RecordForm({
               ) : field.type === "select" ? (
                 <Select
                   id={id}
-                  name={field.name}
+                  name={nameOf(field)}
                   required={field.required}
                   defaultValue={
                     field.defaultValue == null ? "" : String(field.defaultValue)
@@ -159,7 +176,7 @@ export function RecordForm({
               ) : (
                 <Input
                   id={id}
-                  name={field.name}
+                  name={nameOf(field)}
                   type={field.type ?? "text"}
                   required={field.required}
                   placeholder={field.placeholder}
