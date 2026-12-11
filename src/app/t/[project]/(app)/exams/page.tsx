@@ -68,11 +68,16 @@ export default async function ExamsPage({
             : "Main exams, subject configuration, mark entry and results."
         }
         actions={
-          <Link href={`/exams/new?category=${category}`}>
-            <Button>
-              <Plus className="h-4 w-4" /> New {isModel ? "model test" : "exam"}
-            </Button>
-          </Link>
+          <>
+            <Link href={`/exams/clone?category=${category}`}>
+              <Button variant="outline">Clone an exam</Button>
+            </Link>
+            <Link href={`/exams/new?category=${category}`}>
+              <Button>
+                <Plus className="h-4 w-4" /> New {isModel ? "model test" : "exam"}
+              </Button>
+            </Link>
+          </>
         }
       />
 

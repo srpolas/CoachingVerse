@@ -69,11 +69,16 @@ export default async function ClassTestsPage({
         title="Class tests"
         description="Short subject tests; marked components can be fed by them."
         actions={
-          <Link href="/class-tests/new">
-            <Button>
-              <Plus className="h-4 w-4" /> New class test
-            </Button>
-          </Link>
+          <>
+            <Link href="/class-tests/batch">
+              <Button variant="outline">Create for several subjects</Button>
+            </Link>
+            <Link href="/class-tests/new">
+              <Button>
+                <Plus className="h-4 w-4" /> New class test
+              </Button>
+            </Link>
+          </>
         }
       />
 

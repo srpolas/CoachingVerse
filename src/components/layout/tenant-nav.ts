@@ -122,7 +122,17 @@ export function buildTenantNav(
             ]
           : []),
         ...(can(permissions, "ClassTestExams", "view")
-          ? [{ href: "/class-tests", label: "Class tests", icon: "exams" }]
+          ? [
+              { href: "/class-tests", label: "Class tests", icon: "exams" },
+              {
+                href: "/class-tests/routines",
+                label: "Class test routine",
+                icon: "file",
+              },
+            ]
+          : []),
+        ...(can(permissions, "ClassTestReports", "view")
+          ? [{ href: "/class-test-reports", label: "Class test reports", icon: "reports" }]
           : []),
         ...(can(permissions, "ModelTestExams", "view")
           ? [{ href: "/model-tests", label: "Model tests", icon: "exams" }]

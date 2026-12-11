@@ -31,6 +31,7 @@ import { CarryClassTestButton } from "@/components/exams/carry-class-test-button
 import { ExamSubjectEditor } from "@/components/exams/exam-subject-editor";
 import { AddExamSubjectForm } from "@/components/exams/add-exam-subject-form";
 import { RegradeButton } from "@/components/exams/regrade-button";
+import { ExamSubjectTools } from "@/components/exams/exam-subject-tools";
 import { prisma } from "@/lib/db";
 import { loadCarryPercent } from "@/lib/tenant-settings";
 import { getProjectBySlug } from "@/lib/tenant";
@@ -41,6 +42,7 @@ import {
   deleteExamSubject,
   toggleExamFlag,
 } from "@/server/actions/exams";
+import { deleteAllSubjectMarks } from "@/server/actions/exam-tools";
 import { formatDate, money } from "@/lib/utils";
 
 export default async function ExamDetailPage({
@@ -77,7 +79,7 @@ export default async function ExamDetailPage({
   if (!exam) notFound();
 
   const usedSubjects = new Set(exam.subjects.map((subject) => subject.subjectId));
-  const [availableSubjects, students, enrollments, markCounts, linkedTests, carryPercent] =
+  const [availableSubjects, students, enrollments, markCounts, linkedTests, carryPercent, sources] =
     await Promise.all([
       prisma.subject.findMany({
         where: {
@@ -111,6 +113,18 @@ export default async function ExamDetailPage({
         _count: { _all: true },
       }),
       loadCarryPercent(project.id),
+      prisma.exam.findMany({
+        where: {
+          projectId: project.id,
+          classId: exam.classId,
+          deletedAt: null,
+          id: { not: exam.id },
+          isCombined: false,
+          subjects: { some: {} },
+        },
+        select: { id: true, name: true, category: true },
+        orderBy: { createdAt: "desc" },
+      }),
     ]);
   const canEdit = await canUser(session, "Exams", "edit");
   const linkedTestsBySubject = new Map(
@@ -417,6 +431,16 @@ export default async function ExamDetailPage({
                                 examId={exam.id}
                                 subjectId={examSubject.subjectId}
                               />
+                              {(markCounts.find((row) => row.subjectId === examSubject.subjectId)?._count._all ?? 0) > 0 ? (
+                                <ConfirmForm
+                                  action={deleteAllSubjectMarks}
+                                  hidden={{ id: examSubject.id }}
+                                  confirmText={`Delete every mark of ${examSubject.subject.name}? The subject and its settings stay.`}
+                                  variant="ghost"
+                                >
+                                  Clear marks
+                                </ConfirmForm>
+                              ) : null}
                               <ConfirmForm
                                 action={deleteExamSubject}
                                 hidden={{ id: examSubject.id }}
@@ -447,7 +471,14 @@ export default async function ExamDetailPage({
               full mark and pass at the overall pass mark.
             </p>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-4">
+            {!exam.isCombined ? (
+              <ExamSubjectTools
+                examId={exam.id}
+                className={exam.class.name}
+                sources={sources}
+              />
+            ) : null}
             {availableSubjects.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 All subjects for this class are already in the exam.
