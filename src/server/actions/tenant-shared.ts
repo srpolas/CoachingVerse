@@ -99,3 +99,27 @@ export async function auditTenant(
     },
   });
 }
+
+type OwnedRowDelegate = {
+  findFirst(args: {
+    where: { id: string; projectId: string };
+    select: { id: true };
+  }): Promise<{ id: string } | null>;
+};
+
+/**
+ * True when the row exists in the caller's institution. An action that
+ * changes or removes a row by id checks this first, so an id belonging to
+ * another institution cannot be edited.
+ */
+export async function tenantOwns(
+  delegate: OwnedRowDelegate,
+  id: string,
+  projectId: string,
+): Promise<boolean> {
+  const row = await delegate.findFirst({
+    where: { id, projectId },
+    select: { id: true },
+  });
+  return row !== null;
+}

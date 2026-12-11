@@ -301,6 +301,10 @@ model Project {
   feeWaivers      FeeWaiver[]
   auditLogs       AuditLog[]
   accessLogs      UserAccessLog[]
+  tenantSettings  TenantSetting[]
+  feeClassSettings FeeClassSetting[]
+  campaignSubjects AdmissionCampaignSubject[]
+  gatewayTxns     PaymentGatewayTxn[]
 }
 
 model Package {
@@ -571,6 +575,7 @@ model Class {
   timeSchedules TimeSchedule[]
   feeInvoices   FeeInvoice[]
   feePackages   FeePackage[]
+  feeClassSetting FeeClassSetting?
   admissionCampaigns AdmissionCampaign[]
 
   @@unique([projectId, name])
@@ -635,6 +640,7 @@ model Subject {
   examSubjects    ExamSubject[]
   classTests      ClassTestExam[]
   examRoutines    ExamRoutine[]
+  campaignSubjects AdmissionCampaignSubject[]
 
   @@unique([projectId, classId, name])
   @@unique([projectId, classId, code])
@@ -795,6 +801,7 @@ model CommitteeMember {
   photoUrl    String?
   endDate     DateTime?
   status      Boolean   @default(true)
+  numericalOrder Int     @default(0)
   deletedAt   DateTime?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
@@ -862,6 +869,10 @@ model Student {
   testimonialIssued Boolean       @default(false)
   testimonialSerial String?
   testimonialDate   DateTime?
+  // The character certificate, tracked separately from the exam testimonial.
+  generalTestimonialIssued Boolean  @default(false)
+  generalTestimonialMemo  String?
+  generalTestimonialDate  DateTime?
   publicExamName    String?
   publicExamGroup   String?
   publicExamRoll    String?
@@ -977,6 +988,11 @@ model Exam {
   connectedExamIds         Json?
   weights                  Json?
   isCombined               Boolean      @default(false)
+  // Last day marks may be entered; null leaves entry open.
+  closeDate                DateTime?
+  // Heading printed on transcripts instead of the exam name, when set.
+  resultSheetName          String?
+  isVisible                Boolean      @default(true)
   deletedAt                DateTime?
   createdAt                DateTime     @default(now())
   updatedAt                DateTime     @updatedAt
@@ -1010,6 +1026,8 @@ model ExamSubject {
   teacherId       String?
   teacher         Teacher?    @relation(fields: [teacherId], references: [id], onDelete: SetNull)
   teacherIds      Json?
+  status          Boolean     @default(true)
+  order           Int         @default(0)
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
 
@@ -1097,6 +1115,7 @@ model ClassTestExam {
   teacher    Teacher?   @relation(fields: [teacherId], references: [id], onDelete: SetNull)
   teacherIds Json?
   roomNo     String?
+  status     Boolean    @default(true)
   deletedAt  DateTime?
   createdAt  DateTime   @default(now())
   updatedAt  DateTime   @updatedAt
@@ -1259,6 +1278,7 @@ model TimeSchedule {
   house            House?   @relation(fields: [houseId], references: [id], onDelete: SetNull)
   inTime           String   @default("09:00")
   outTime          String   @default("16:00")
+  lateCountTime    String?
   lateTime         String?
   absentTime       String?
   exitStartTime    String?
@@ -1300,11 +1320,12 @@ model FeePackage {
   classId   String?
   class     Class?    @relation(fields: [classId], references: [id], onDelete: SetNull)
   name      String
+  description String?
   amount    Decimal   @db.Decimal(12, 2)
   isActive  Boolean   @default(true)
   deletedAt DateTime?
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   items    FeePackageItem[]
   accounts StudentFeeAccount[]
@@ -1398,6 +1419,9 @@ model FeeTransaction {
   method    String?
   reference String?
   remarks   String?
+  // Set when an entry is reversed; reversed rows stay for the audit trail.
+  rolledBack   Boolean      @default(false)
+  rolledBackAt DateTime?
   createdAt DateTime           @default(now())
 
   @@index([projectId, studentId, date])
@@ -1499,6 +1523,13 @@ model MessageLog {
   templateId String?
   template   MessageTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
   sentById   String?
+  // What the message is about, e.g. "ATTENDANCE" or "RESULT"; null is a manual send.
+  category   String?
+  studentId  String?
+  recipientName String?
+  // Gateway message id, used to match delivery reports.
+  providerId String?
+  deliveredAt DateTime?
   createdAt  DateTime        @default(now())
 
   @@index([projectId, createdAt])
@@ -1540,6 +1571,9 @@ model AdmissionCampaign {
   startDate   DateTime?
   endDate     DateTime?
   isPublished Boolean  @default(false)
+  // When on, an application must pass the campaign's roll check before it is accepted.
+  requiresValidation Boolean @default(false)
+  status      Boolean  @default(true)
   formId      String?
   form        AdmissionForm? @relation(fields: [formId], references: [id], onDelete: SetNull)
   deletedAt   DateTime?
@@ -1547,6 +1581,7 @@ model AdmissionCampaign {
   updatedAt   DateTime @updatedAt
 
   applicants AdmissionApplicant[]
+  subjects   AdmissionCampaignSubject[]
 
   @@index([projectId, deletedAt])
 }
@@ -1585,9 +1620,78 @@ model AdmissionApplicant {
   status          AdmissionStatus @default(PENDING)
   form            Json?
   syncedStudentId String?
+  // Locked applications cannot be edited by the applicant or by staff until unlocked.
+  isLocked        Boolean         @default(false)
   deletedAt       DateTime?
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
 
   @@index([projectId, campaignId, status])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Tenant — per-institution options and module tables
+// ─────────────────────────────────────────────────────────────
+
+// Free-form per-institution option, so module settings do not need a column
+// each. Values are strings; JSON is stored as text. Keys are namespaced by
+// module, e.g. "admitCard.showPhoto".
+model TenantSetting {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  key       String
+  value     String
+  updatedAt DateTime @updatedAt
+
+  @@unique([projectId, key])
+}
+
+// Billing order and day of month bills are raised for a class.
+model FeeClassSetting {
+  id          String   @id @default(cuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  classId     String   @unique
+  class       Class    @relation(fields: [classId], references: [id], onDelete: Cascade)
+  billingDay  Int      @default(1)
+  order       Int      @default(0)
+  updatedAt   DateTime @updatedAt
+
+  @@unique([projectId, classId])
+}
+
+model AdmissionCampaignSubject {
+  id         String            @id @default(cuid())
+  projectId  String
+  project    Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  campaignId String
+  campaign   AdmissionCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  subjectId  String
+  subject    Subject           @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  createdAt  DateTime          @default(now())
+
+  @@unique([projectId, campaignId, subjectId])
+}
+
+// A payment started at an external gateway (bank or mobile wallet). The
+// reference is what the gateway echoes back on its validation call.
+model PaymentGatewayTxn {
+  id            String    @id @default(cuid())
+  projectId     String
+  project       Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  provider      String
+  refNo         String
+  purpose       String
+  invoiceNumber String?
+  applicantId   String?
+  amount        Decimal   @db.Decimal(12, 2)
+  status        String    @default("INITIATED")
+  txnId         String?
+  txnDate       DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([projectId, provider, refNo])
+  @@index([projectId, status])
 }
