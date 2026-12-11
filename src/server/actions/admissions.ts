@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { saveProfilePhoto } from "@/lib/storage";
 import { assertQuota } from "@/lib/quota";
 import { ensurePortalAccount } from "@/lib/accounts";
+import { applicantRoll, rollTakenMessage } from "@/lib/admissions";
 import {
   parseFormFields,
   readFormConfig,
@@ -108,6 +109,7 @@ export async function saveCampaign(
       startDate: dateOnly(formData, "startDate"),
       endDate: dateOnly(formData, "endDate"),
       isPublished: bool(formData, "isPublished"),
+      requiresValidation: bool(formData, "requiresValidation"),
       formId: optionalText(formData, "formId"),
     };
 
@@ -209,7 +211,11 @@ export async function submitApplication(
 
     const campaign = await prisma.admissionCampaign.findFirst({
       where: { id: campaignId, projectId, deletedAt: null, isPublished: true },
-      include: { form: true, project: { select: { slug: true } } },
+      include: {
+        form: true,
+        project: { select: { slug: true } },
+        class: { select: { name: true } },
+      },
     });
     if (!campaign) return { error: "This campaign is not open." };
 
@@ -234,6 +240,20 @@ export async function submitApplication(
         return { error: `"${field.label}" is required.` };
       }
       answers[field.key] = value;
+    }
+
+    // A campaign may ask for a class roll; it must be free in that class.
+    if (campaign.requiresValidation) {
+      const roll = applicantRoll(answers);
+      if (roll) {
+        const taken = await prisma.student.findFirst({
+          where: { projectId, classId: campaign.classId, roll, deletedAt: null },
+          select: { id: true },
+        });
+        if (taken) {
+          return { error: rollTakenMessage(roll, campaign.class.name) };
+        }
+      }
     }
 
     const photoUrl = await saveProfilePhoto(

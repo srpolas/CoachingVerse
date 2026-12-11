@@ -43,3 +43,20 @@ export function fieldsToRaw(config: unknown): string {
     )
     .join("\n");
 }
+
+/**
+ * Finds the roll an applicant asked for, when the campaign's form has a roll
+ * field. Used to enforce the campaign's roll check on a public submission.
+ */
+export function applicantRoll(answers: Record<string, string>): number | null {
+  for (const key of ["roll", "admissionRoll", "classRoll"]) {
+    const value = Number(answers[key]);
+    if (Number.isInteger(value) && value > 0) return value;
+  }
+  return null;
+}
+
+/** The message shown when a roll an applicant asked for is taken. */
+export function rollTakenMessage(roll: number, className: string): string {
+  return `Roll ${roll} is already taken in ${className}. Choose another roll.`;
+}

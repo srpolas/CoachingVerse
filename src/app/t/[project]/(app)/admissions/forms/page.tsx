@@ -20,6 +20,7 @@ import {
   deleteAdmissionForm,
   saveAdmissionForm,
 } from "@/server/actions/admissions";
+import { cloneAdmissionForm } from "@/server/actions/admissions-bulk";
 
 export const metadata = { title: "Application forms" };
 export const dynamic = "force-dynamic";
@@ -29,10 +30,10 @@ export default async function AdmissionFormsPage({
   searchParams,
 }: {
   params: Promise<{ project: string }>;
-  searchParams: Promise<{ edit?: string }>;
+  searchParams: Promise<{ edit?: string; clone?: string }>;
 }) {
   const slug = (await params).project;
-  const { edit = "" } = await searchParams;
+  const { edit = "", clone = "" } = await searchParams;
   const project = await getProjectBySlug(slug);
   if (!project) notFound();
   const session = await requireTenantSession(project);
@@ -45,6 +46,7 @@ export default async function AdmissionFormsPage({
     orderBy: { name: "asc" },
   });
   const editing = forms.find((form) => form.id === edit);
+  const cloning = forms.find((form) => form.id === clone);
 
   return (
     <div className="space-y-6">
@@ -52,6 +54,26 @@ export default async function AdmissionFormsPage({
         title="Application forms"
         description="Extra questions asked on top of name, mobile and guardian mobile."
       />
+
+      {cloning ? (
+        <div className="rounded-2xl border border-border bg-card p-5">
+          <h2 className="mb-4 text-sm font-semibold">Copy “{cloning.name}”</h2>
+          <RecordForm
+            action={cloneAdmissionForm}
+            submitLabel="Create the copy"
+            cancelHref="/admissions/forms"
+            hidden={{ id: cloning.id }}
+            fields={[
+              {
+                name: "name",
+                label: "Name of the copy",
+                required: true,
+                defaultValue: `${cloning.name} (copy)`,
+              },
+            ]}
+          />
+        </div>
+      ) : null}
 
       {canAdd || editing ? (
         <div className="rounded-2xl border border-border bg-card p-5">
@@ -108,12 +130,20 @@ export default async function AdmissionFormsPage({
                   <TD className="text-right">
                     <div className="flex justify-end gap-3">
                       {canEdit ? (
-                        <a
-                          href={`/admissions/forms?edit=${form.id}`}
-                          className="text-sm font-medium text-primary hover:underline"
-                        >
-                          Edit
-                        </a>
+                        <>
+                          <a
+                            href={`/admissions/forms?edit=${form.id}`}
+                            className="text-sm font-medium text-primary hover:underline"
+                          >
+                            Edit
+                          </a>
+                          <a
+                            href={`/admissions/forms?clone=${form.id}`}
+                            className="text-sm font-medium text-primary hover:underline"
+                          >
+                            Copy
+                          </a>
+                        </>
                       ) : null}
                       {canDelete ? (
                         <ConfirmForm

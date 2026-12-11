@@ -23,6 +23,11 @@ import {
   saveApplicant,
   syncApplicant,
 } from "@/server/actions/admissions";
+import {
+  batchLockApplicants,
+  toggleApplicantLock,
+} from "@/server/actions/admissions-bulk";
+import { CampaignSubjectsForm } from "@/components/admissions/campaign-subjects-form";
 import { formatDate, money } from "@/lib/utils";
 
 export const metadata = { title: "Admission campaign" };
@@ -55,6 +60,7 @@ export default async function CampaignPage({
     include: {
       class: { select: { name: true } },
       form: { select: { name: true, config: true } },
+      subjects: { select: { subjectId: true } },
     },
   });
   if (!campaign) notFound();
@@ -78,6 +84,14 @@ export default async function CampaignPage({
   };
   for (const applicant of applicants) counts[applicant.status] += 1;
 
+  const classSubjects = canEdit
+    ? await prisma.subject.findMany({
+        where: { projectId: project.id, classId: campaign.classId, deletedAt: null, status: true },
+        orderBy: [{ numericalOrder: "asc" }, { name: "asc" }],
+        select: { id: true, name: true },
+      })
+    : [];
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -86,9 +100,19 @@ export default async function CampaignPage({
           campaign.isPublished ? "published" : "draft"
         }`}
         actions={
-          <Link href="/admissions">
-            <Button variant="outline">All campaigns</Button>
-          </Link>
+          <>
+            <Link href={`/admissions/reports?campaignId=${campaign.id}`}>
+              <Button variant="outline">Reports</Button>
+            </Link>
+            {canAdd ? (
+              <Link href={`/admissions/new-enrol?campaignId=${campaign.id}`}>
+                <Button variant="outline">New enrol</Button>
+              </Link>
+            ) : null}
+            <Link href="/admissions">
+              <Button variant="outline">All campaigns</Button>
+            </Link>
+          </>
         }
       />
 
@@ -100,6 +124,59 @@ export default async function CampaignPage({
           </Card>
         ))}
       </div>
+
+      {canEdit ? (
+        <Card className="p-5">
+          <h2 className="mb-1 text-sm font-semibold">Subjects offered</h2>
+          <p className="mb-3 text-xs text-muted-foreground">
+            The subjects an applicant may ask for on this campaign.
+          </p>
+          <CampaignSubjectsForm
+            campaignId={campaign.id}
+            subjects={classSubjects}
+            chosen={campaign.subjects.map((row) => row.subjectId)}
+          />
+        </Card>
+      ) : null}
+
+      {canEdit ? (
+        <Card className="p-5">
+          <h2 className="mb-1 text-sm font-semibold">Lock the applications</h2>
+          <p className="mb-3 text-xs text-muted-foreground">
+            A locked application can no longer be edited by the applicant or by
+            the office until it is unlocked.
+          </p>
+          <RecordForm
+            action={batchLockApplicants}
+            submitLabel="Apply to the campaign"
+            hidden={{ campaignId: campaign.id }}
+            fields={[
+              {
+                name: "status",
+                label: "Which applications",
+                type: "select",
+                options: [
+                  { value: "", label: "All of them" },
+                  { value: "PENDING", label: "Pending only" },
+                  { value: "PAID", label: "Paid only" },
+                  { value: "SYNCED", label: "Enrolled only" },
+                ],
+                defaultValue: "",
+              },
+              {
+                name: "locked",
+                label: "Lock or unlock",
+                type: "select",
+                options: [
+                  { value: "true", label: "Lock" },
+                  { value: "false", label: "Unlock" },
+                ],
+                defaultValue: "true",
+              },
+            ]}
+          />
+        </Card>
+      ) : null}
 
       {canAdd ? (
         <Card className="p-5">
@@ -149,7 +226,14 @@ export default async function CampaignPage({
             applicants.map((applicant) => (
               <TR key={applicant.id}>
                 <TD>
-                  <p className="font-medium">{applicant.name}</p>
+                  <p className="font-medium">
+                    {applicant.name}
+                    {applicant.isLocked ? (
+                      <span className="ml-2 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold uppercase">
+                        Locked
+                      </span>
+                    ) : null}
+                  </p>
                   <p className="text-xs text-muted-foreground">
                     Ref {applicant.id.slice(-8).toUpperCase()}
                     {applicant.studentCode ? ` · ${applicant.studentCode}` : ""}
@@ -170,6 +254,27 @@ export default async function CampaignPage({
                 {canEdit ? (
                   <TD>
                     <div className="flex flex-wrap items-center gap-3">
+                      <Link
+                        href={`/admissions/${campaign.id}/print?applicant=${applicant.id}`}
+                        className="text-sm font-medium text-primary hover:underline"
+                      >
+                        Print
+                      </Link>
+                      <ConfirmForm
+                        action={toggleApplicantLock}
+                        hidden={{
+                          id: applicant.id,
+                          locked: applicant.isLocked ? "false" : "true",
+                        }}
+                        confirmText={
+                          applicant.isLocked
+                            ? `Unlock the application of ${applicant.name}?`
+                            : `Lock the application of ${applicant.name}?`
+                        }
+                        variant="ghost"
+                      >
+                        {applicant.isLocked ? "Unlock" : "Lock"}
+                      </ConfirmForm>
                       {applicant.status === "PENDING" ? (
                         <details className="text-xs">
                           <summary className="cursor-pointer font-medium text-primary">

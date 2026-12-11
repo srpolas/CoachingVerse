@@ -21,6 +21,7 @@ import {
   saveCampaign,
   toggleCampaignPublish,
 } from "@/server/actions/admissions";
+import { cloneCampaign } from "@/server/actions/admissions-bulk";
 import { formatDate, money } from "@/lib/utils";
 import { toDateInputValue } from "@/lib/utils";
 
@@ -32,10 +33,10 @@ export default async function AdmissionsPage({
   searchParams,
 }: {
   params: Promise<{ project: string }>;
-  searchParams: Promise<{ edit?: string }>;
+  searchParams: Promise<{ edit?: string; clone?: string }>;
 }) {
   const slug = (await params).project;
-  const { edit = "" } = await searchParams;
+  const { edit = "", clone = "" } = await searchParams;
   const project = await getProjectBySlug(slug);
   if (!project) notFound();
   const session = await requireTenantSession(project);
@@ -63,6 +64,7 @@ export default async function AdmissionsPage({
     }),
   ]);
   const editing = campaigns.find((row) => row.id === edit);
+  const cloning = campaigns.find((row) => row.id === clone);
 
   return (
     <div className="space-y-6">
@@ -70,11 +72,42 @@ export default async function AdmissionsPage({
         title="Admissions"
         description="Campaigns, applications and enrolment."
         actions={
-          <Link href="/admissions/forms">
-            <Card className="px-3 py-1.5 text-sm hover:bg-muted">Application forms</Card>
-          </Link>
+          <>
+            <Link href="/admissions/new-enrol">
+              <Card className="px-3 py-1.5 text-sm hover:bg-muted">New enrolment</Card>
+            </Link>
+            <Link href="/admissions/transfer">
+              <Card className="px-3 py-1.5 text-sm hover:bg-muted">Transfer students</Card>
+            </Link>
+            <Link href="/admissions/reports">
+              <Card className="px-3 py-1.5 text-sm hover:bg-muted">Reports</Card>
+            </Link>
+            <Link href="/admissions/forms">
+              <Card className="px-3 py-1.5 text-sm hover:bg-muted">Application forms</Card>
+            </Link>
+          </>
         }
       />
+
+      {cloning ? (
+        <Card className="p-5">
+          <h2 className="mb-4 text-sm font-semibold">Copy “{cloning.name}”</h2>
+          <RecordForm
+            action={cloneCampaign}
+            submitLabel="Create the copy"
+            cancelHref="/admissions"
+            hidden={{ id: cloning.id }}
+            fields={[
+              {
+                name: "name",
+                label: "Name of the copy",
+                required: true,
+                defaultValue: `${cloning.name} (copy)`,
+              },
+            ]}
+          />
+        </Card>
+      ) : null}
 
       {canAdd || editing ? (
         <Card className="p-5">
@@ -134,6 +167,12 @@ export default async function AdmissionsPage({
                 label: "Publish on the public portal",
                 type: "checkbox",
                 defaultValue: editing?.isPublished ?? false,
+              },
+              {
+                name: "requiresValidation",
+                label: "Check the class roll on every application",
+                type: "checkbox",
+                defaultValue: editing?.requiresValidation ?? false,
               },
               {
                 name: "description",
@@ -196,6 +235,12 @@ export default async function AdmissionsPage({
                           className="text-sm font-medium text-primary hover:underline"
                         >
                           Edit
+                        </Link>
+                        <Link
+                          href={`/admissions?clone=${campaign.id}`}
+                          className="text-sm font-medium text-primary hover:underline"
+                        >
+                          Copy
                         </Link>
                         <ConfirmForm
                           action={toggleCampaignPublish}
