@@ -1,4 +1,5 @@
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
+import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { defaultPermissions, MODULE_KEYS } from "../src/lib/permissions";
 import { calculateSubscriptionInvoice } from "../src/lib/invoices";
@@ -351,54 +352,14 @@ async function seedPlatformInvoice(projectId: string, subscriptionId: string) {
   return invoice;
 }
 
-async function main() {
-  console.log("Seeding CoachingVerse…");
+type PackageRow = Prisma.PackageGetPayload<Record<string, never>>;
 
-  const platformEmail = process.env.PLATFORM_SEED_EMAIL ?? "superadmin@coachingverse.local";
-  const platformPassword = process.env.PLATFORM_SEED_PASSWORD ?? "Admin@12345";
-  const platformHash = await bcrypt.hash(platformPassword, 12);
-
-  const platformAdmin = await prisma.platformAdmin.upsert({
-    where: { email: platformEmail },
-    update: {},
-    create: {
-      name: "Platform Super Admin",
-      email: platformEmail,
-      passwordHash: platformHash,
-    },
-  });
-
-  const starter = await prisma.package.upsert({
-    where: { name: "Starter" },
-    update: {},
-    create: {
-      name: "Starter",
-      description: "For small schools and coaching centers getting started.",
-      billingCycle: "MONTHLY",
-      basePrice: 4999,
-      includedStudents: 200,
-      includedTeachers: 15,
-      extraStudentPrice: 15,
-      extraTeacherPrice: 150,
-      sortOrder: 1,
-    },
-  });
-  const growth = await prisma.package.upsert({
-    where: { name: "Growth" },
-    update: {},
-    create: {
-      name: "Growth",
-      description: "For growing institutions that need more seats.",
-      billingCycle: "MONTHLY",
-      basePrice: 11999,
-      includedStudents: 800,
-      includedTeachers: 40,
-      extraStudentPrice: 10,
-      extraTeacherPrice: 120,
-      sortOrder: 2,
-    },
-  });
-
+/**
+ * A demo project and a trial one, with data to look at. Both sign in with the
+ * password printed in the README, so they are made outside production only —
+ * or in production when SEED_DEMO=true is set on purpose.
+ */
+async function seedDemoProjects(starter: PackageRow, growth: PackageRow) {
   const demo = await prisma.project.upsert({
     where: { slug: "demo" },
     update: {},
@@ -527,6 +488,68 @@ async function main() {
       },
     });
   }
+  return demoSub;
+}
+
+async function main() {
+  console.log("Seeding CoachingVerse…");
+
+  const isProduction = process.env.NODE_ENV === "production";
+  const platformEmail = process.env.PLATFORM_SEED_EMAIL ?? "superadmin@coachingverse.local";
+  // Outside production the development password from the README is used. A
+  // production install must set its own; without one a random password is
+  // made and shown once below.
+  const generatedPassword = isProduction && !process.env.PLATFORM_SEED_PASSWORD;
+  const platformPassword =
+    process.env.PLATFORM_SEED_PASSWORD ??
+    (generatedPassword ? randomBytes(15).toString("base64url") : "Admin@12345");
+  const platformHash = await bcrypt.hash(platformPassword, 12);
+
+  const platformAdmin = await prisma.platformAdmin.upsert({
+    where: { email: platformEmail },
+    update: {},
+    create: {
+      name: "Platform Super Admin",
+      email: platformEmail,
+      passwordHash: platformHash,
+    },
+  });
+
+  const starter = await prisma.package.upsert({
+    where: { name: "Starter" },
+    update: {},
+    create: {
+      name: "Starter",
+      description: "For small schools and coaching centers getting started.",
+      billingCycle: "MONTHLY",
+      basePrice: 4999,
+      includedStudents: 200,
+      includedTeachers: 15,
+      extraStudentPrice: 15,
+      extraTeacherPrice: 150,
+      sortOrder: 1,
+    },
+  });
+  const growth = await prisma.package.upsert({
+    where: { name: "Growth" },
+    update: {},
+    create: {
+      name: "Growth",
+      description: "For growing institutions that need more seats.",
+      billingCycle: "MONTHLY",
+      basePrice: 11999,
+      includedStudents: 800,
+      includedTeachers: 40,
+      extraStudentPrice: 10,
+      extraTeacherPrice: 120,
+      sortOrder: 2,
+    },
+  });
+
+  const demoSub =
+    isProduction && process.env.SEED_DEMO !== "true"
+      ? null
+      : await seedDemoProjects(starter, growth);
 
   await prisma.platformAuditLog.create({
     data: {
@@ -538,10 +561,18 @@ async function main() {
   });
 
   console.log("Seed complete.");
-  console.log(`  SuperAdmin: ${platformEmail} / ${platformPassword}`);
-  console.log("  Demo tenant: admin@demo.local / Admin@12345");
-  console.log("  Trial tenant: admin@sunrise.local / Admin@12345");
-  console.log(`  Demo subscription: ${demoSub.id} (${starter.name})`);
+  console.log(`  SuperAdmin: ${platformEmail}`);
+  // A password given by the environment is never written to the log.
+  if (generatedPassword) {
+    console.log(`  SuperAdmin password (shown once — keep it): ${platformPassword}`);
+  }
+  if (demoSub) {
+    console.log("  Demo tenant: admin@demo.local / Admin@12345");
+    console.log("  Trial tenant: admin@sunrise.local / Admin@12345");
+    console.log(`  Demo subscription: ${demoSub.id} (${starter.name})`);
+  } else {
+    console.log("  Demo and trial projects were not created (production). Set SEED_DEMO=true to add them.");
+  }
 }
 
 main()

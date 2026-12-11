@@ -120,7 +120,11 @@ A multi-tenant school / coaching management platform built with Next.js, Prisma 
    | Demo project admin | `admin@demo.local` | `Admin@12345` |
    | Sunrise project admin | `admin@sunrise.local` | `Admin@12345` |
 
-   Change these before any real deployment.
+   These are development passwords. A production build (`NODE_ENV=production`)
+   does not create the demo and trial projects at all unless `SEED_DEMO=true` is
+   set, and gives the SuperAdmin a random password — printed once by the seed —
+   unless `PLATFORM_SEED_PASSWORD` is set. Set `PLATFORM_SEED_PASSWORD` in every
+   real deployment.
 
    **Portal accounts.** Every student and teacher gets an account automatically when their record is created. The username is the student/teacher ID; the initial password is the guardian mobile (students) or the person's own mobile (teachers). They change it after signing in. For records created before this, run `npx tsx scripts/backfill-accounts.ts` or use *Users → Create missing accounts*.
 
@@ -134,7 +138,8 @@ A multi-tenant school / coaching management platform built with Next.js, Prisma 
 | `AUTH_SECRET` | HS256 signing secret for session cookies |
 | `NEXT_PUBLIC_ROOT_DOMAIN` | Apex host used for subdomain routing (`lvh.me:3000` in dev) |
 | `NEXT_PUBLIC_APP_NAME` | Display name |
-| `PLATFORM_SEED_EMAIL` / `PLATFORM_SEED_PASSWORD` | Initial SuperAdmin seed |
+| `PLATFORM_SEED_EMAIL` / `PLATFORM_SEED_PASSWORD` | Initial SuperAdmin seed. Set the password in every real deployment |
+| `SEED_DEMO` | `true` to create the demo and trial projects in a production build |
 
 ---
 
