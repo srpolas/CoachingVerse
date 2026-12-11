@@ -19,6 +19,7 @@ import {
   optionalText,
   requireActionPermission,
   requireActionSession,
+  tenantOwns,
   text,
   type FormState,
 } from "./tenant-shared";
@@ -211,6 +212,9 @@ export async function deleteTeacher(
     const session = await requireActionSession();
     await requireActionPermission(session, "Teachers", "delete");
     const id = text(formData, "id");
+    if (!(await tenantOwns(prisma.teacher, id, session.projectId))) {
+      return { error: "Teacher not found." };
+    }
     await prisma.$transaction([
       prisma.teacher.update({
         where: { id },
@@ -308,6 +312,9 @@ export async function deleteStaff(
     const session = await requireActionSession();
     await requireActionPermission(session, "Staffs", "delete");
     const id = text(formData, "id");
+    if (!(await tenantOwns(prisma.staff, id, session.projectId))) {
+      return { error: "Staff member not found." };
+    }
     await prisma.staff.update({ where: { id }, data: { deletedAt: new Date() } });
     await auditTenant(session, "DELETE", "Staff", id);
     revalidate(session.projectSlug, "staff");
@@ -352,6 +359,9 @@ export async function saveCommitteeMember(
 
     if (id) {
       await requireActionPermission(session, "Committee", "edit");
+      if (!(await tenantOwns(prisma.committeeMember, id, session.projectId))) {
+        return { error: "Committee member not found." };
+      }
       await prisma.committeeMember.update({ where: { id }, data });
       await auditTenant(session, "UPDATE", "CommitteeMember", id, { name, code });
     } else {
@@ -378,6 +388,9 @@ export async function deleteCommitteeMember(
     const session = await requireActionSession();
     await requireActionPermission(session, "Committee", "delete");
     const id = text(formData, "id");
+    if (!(await tenantOwns(prisma.committeeMember, id, session.projectId))) {
+      return { error: "Committee member not found." };
+    }
     await prisma.committeeMember.update({
       where: { id },
       data: { deletedAt: new Date() },
@@ -582,6 +595,9 @@ export async function deleteStudent(
     const session = await requireActionSession();
     await requireActionPermission(session, "Students", "delete");
     const id = text(formData, "id");
+    if (!(await tenantOwns(prisma.student, id, session.projectId))) {
+      return { error: "Student not found." };
+    }
     await prisma.$transaction([
       prisma.student.update({
         where: { id },

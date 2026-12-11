@@ -12,6 +12,7 @@ import {
   optionalText,
   requireActionPermission,
   requireActionSession,
+  tenantOwns,
   text,
   type FormState,
 } from "./tenant-shared";
@@ -49,9 +50,27 @@ export async function saveUser(
     if (!ROLES.includes(role as (typeof ROLES)[number])) {
       return { error: "Select a valid role." };
     }
+    // A linked profile must belong to the caller's institution.
+    if (teacherId) {
+      const teacher = await prisma.teacher.findFirst({
+        where: { id: teacherId, projectId: session.projectId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!teacher) return { error: "Select a teacher of this institution." };
+    }
+    if (studentId) {
+      const student = await prisma.student.findFirst({
+        where: { id: studentId, projectId: session.projectId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!student) return { error: "Select a student of this institution." };
+    }
 
     if (id) {
       await requireActionPermission(session, "UserManagement", "edit");
+      if (!(await tenantOwns(prisma.user, id, session.projectId))) {
+        return { error: "User not found." };
+      }
       const data: Record<string, unknown> = {
         name,
         email,
@@ -105,6 +124,9 @@ export async function disableUser(
     const id = text(formData, "id");
     if (id === session.sub) {
       return { error: "You cannot disable your own account." };
+    }
+    if (!(await tenantOwns(prisma.user, id, session.projectId))) {
+      return { error: "User not found." };
     }
     await prisma.user.update({ where: { id }, data: { status: false } });
     await auditTenant(session, "DISABLE", "User", id);

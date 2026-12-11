@@ -11,6 +11,7 @@ import {
   optionalText,
   requireActionPermission,
   requireActionSession,
+  tenantOwns,
   text,
   type FormState,
 } from "./tenant-shared";
@@ -42,6 +43,9 @@ export async function saveFeeItem(
     };
     if (id) {
       await requireActionPermission(session, "PayPanel", "edit");
+      if (!(await tenantOwns(prisma.feeItem, id, session.projectId))) {
+        return { error: "Fee item not found." };
+      }
       await prisma.feeItem.update({ where: { id }, data });
       await auditTenant(session, "UPDATE", "FeeItem", id, { name });
     } else {
@@ -65,6 +69,9 @@ export async function deleteFeeItem(
     const session = await requireActionSession();
     await requireActionPermission(session, "PayPanel", "delete");
     const id = text(formData, "id");
+    if (!(await tenantOwns(prisma.feeItem, id, session.projectId))) {
+      return { error: "Fee item not found." };
+    }
     await prisma.feeItem.update({
       where: { id },
       data: { deletedAt: new Date(), isActive: false },
@@ -92,6 +99,13 @@ export async function saveFeePackage(
     if (!Number.isFinite(amount) || amount < 0) {
       return { error: "Package amount must be zero or greater." };
     }
+    if (classId) {
+      const feeClass = await prisma.class.findFirst({
+        where: { id: classId, projectId: session.projectId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!feeClass) return { error: "Select a class." };
+    }
     const data = {
       name,
       classId,
@@ -100,6 +114,9 @@ export async function saveFeePackage(
     };
     if (id) {
       await requireActionPermission(session, "PayPanel", "edit");
+      if (!(await tenantOwns(prisma.feePackage, id, session.projectId))) {
+        return { error: "Fee package not found." };
+      }
       await prisma.feePackage.update({ where: { id }, data });
       await auditTenant(session, "UPDATE", "FeePackage", id, { name, amount });
     } else {
@@ -126,6 +143,9 @@ export async function deleteFeePackage(
     const session = await requireActionSession();
     await requireActionPermission(session, "PayPanel", "delete");
     const id = text(formData, "id");
+    if (!(await tenantOwns(prisma.feePackage, id, session.projectId))) {
+      return { error: "Fee package not found." };
+    }
     await prisma.feePackage.update({
       where: { id },
       data: { deletedAt: new Date(), isActive: false },
@@ -190,6 +210,11 @@ export async function toggleFeeLock(
     await requireActionPermission(session, "PayPanel", "edit");
     const studentId = text(formData, "studentId");
     const locked = text(formData, "locked") === "true";
+    const account = await prisma.studentFeeAccount.findFirst({
+      where: { studentId, projectId: session.projectId },
+      select: { id: true },
+    });
+    if (!account) return { error: "The student has no fee account yet." };
     await prisma.studentFeeAccount.update({
       where: { studentId },
       data: { isLocked: locked },

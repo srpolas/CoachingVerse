@@ -14,6 +14,7 @@ import {
   optionalText,
   requireActionPermission,
   requireActionSession,
+  tenantOwns,
   text,
   type FormState,
 } from "./tenant-shared";
@@ -49,27 +50,35 @@ export async function saveExam(
     const name = text(formData, "name");
     const classId = text(formData, "classId");
     const category = text(formData, "category") || "MAIN";
-    if (!name) return { error: "Exam name is required." };
-    if (!classId) return { error: "Select a class." };
-    if (!["MAIN", "MODEL_TEST"].includes(category)) {
-      return { error: "Invalid exam category." };
+  if (!name) return { error: "Exam name is required." };
+  if (!classId) return { error: "Select a class." };
+  if (!["MAIN", "MODEL_TEST"].includes(category)) {
+    return { error: "Invalid exam category." };
+  }
+  const examClass = await prisma.class.findFirst({
+    where: { id: classId, projectId: session.projectId, deletedAt: null },
+    select: { id: true },
+  });
+  if (!examClass) return { error: "Select a class." };
+
+  const code =
+    optionalText(formData, "code") ??
+    (await nextExamCode(session.projectId, category));
+  const data = {
+    code,
+    name,
+    classId,
+    category: category as "MAIN" | "MODEL_TEST",
+    startDate: dateOnly(formData, "startDate"),
+    endDate: dateOnly(formData, "endDate"),
+  };
+
+  if (id) {
+    await requireActionPermission(session, "Exams", "edit");
+    if (!(await tenantOwns(prisma.exam, id, session.projectId))) {
+      return { error: "Exam not found." };
     }
-
-    const code =
-      optionalText(formData, "code") ??
-      (await nextExamCode(session.projectId, category));
-    const data = {
-      code,
-      name,
-      classId,
-      category: category as "MAIN" | "MODEL_TEST",
-      startDate: dateOnly(formData, "startDate"),
-      endDate: dateOnly(formData, "endDate"),
-    };
-
-    if (id) {
-      await requireActionPermission(session, "Exams", "edit");
-      await prisma.exam.update({ where: { id }, data });
+    await prisma.exam.update({ where: { id }, data });
       await auditTenant(session, "UPDATE", "Exam", id, { name, code });
       revalidate(session.projectSlug, "exams");
       return { success: "Exam saved." };
@@ -96,6 +105,9 @@ export async function deleteExam(
     const session = await requireActionSession();
     await requireActionPermission(session, "Exams", "delete");
     const id = text(formData, "id");
+    if (!(await tenantOwns(prisma.exam, id, session.projectId))) {
+      return { error: "Exam not found." };
+    }
     await prisma.exam.update({ where: { id }, data: { deletedAt: new Date() } });
     await auditTenant(session, "DELETE", "Exam", id);
     revalidate(session.projectSlug, "exams");
@@ -535,10 +547,12 @@ export async function toggleExamFlag(formData: FormData): Promise<void> {
   ];
   if (!allowed.includes(flag)) return;
 
-  await prisma.exam.update({
-    where: { id: examId },
+  const changed = await prisma.exam.updateMany({
+    where: { id: examId, projectId: session.projectId },
     data: { [flag]: value },
   });
+  // An id from another institution changes nothing.
+  if (changed.count === 0) return;
   await auditTenant(session, "FLAG", "Exam", examId, { flag, value });
   revalidatePath(`/t/${session.projectSlug}/exams/${examId}`);
   revalidatePath(`/t/${session.projectSlug}/results`);
@@ -566,6 +580,43 @@ export async function saveClassTest(
     if (!testName) return { error: "Test name is required." };
     if (fullMark <= 0) return { error: "Full mark must be greater than zero." };
 
+    const testClass = await prisma.class.findFirst({
+      where: { id: classId, projectId: session.projectId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!testClass) return { error: "Select a class." };
+    const testSubject = await prisma.subject.findFirst({
+      where: {
+        id: subjectId,
+        projectId: session.projectId,
+        classId,
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+    if (!testSubject) {
+      return { error: "The subject does not belong to the selected class." };
+    }
+    if (houseId) {
+      const house = await prisma.house.findFirst({
+        where: { id: houseId, projectId: session.projectId, classId },
+        select: { id: true },
+      });
+      if (!house) return { error: "The section does not belong to the selected class." };
+    }
+    if (mainExamId) {
+      const mainExam = await prisma.exam.findFirst({
+        where: {
+          id: mainExamId,
+          projectId: session.projectId,
+          classId,
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      if (!mainExam) return { error: "The main exam does not belong to the selected class." };
+    }
+
     const data = {
       mainExamId,
       classId,
@@ -579,6 +630,9 @@ export async function saveClassTest(
 
     if (id) {
       await requireActionPermission(session, "ClassTestExams", "edit");
+      if (!(await tenantOwns(prisma.classTestExam, id, session.projectId))) {
+        return { error: "Class test not found." };
+      }
       await prisma.classTestExam.update({ where: { id }, data });
       await auditTenant(session, "UPDATE", "ClassTestExam", id, { testName });
     } else {
@@ -604,6 +658,9 @@ export async function deleteClassTest(
     const session = await requireActionSession();
     await requireActionPermission(session, "ClassTestExams", "delete");
     const id = text(formData, "id");
+    if (!(await tenantOwns(prisma.classTestExam, id, session.projectId))) {
+      return { error: "Class test not found." };
+    }
     await prisma.classTestExam.update({
       where: { id },
       data: { deletedAt: new Date() },
@@ -877,6 +934,16 @@ export async function saveRoutine(
     const subjectId = optionalText(formData, "subjectId");
     const examDate = dateOnly(formData, "examDate");
     if (!examId || !examDate) return { error: "Exam and date are required." };
+    if (!(await tenantOwns(prisma.exam, examId, session.projectId))) {
+      return { error: "Exam not found." };
+    }
+    if (subjectId) {
+      const subject = await prisma.subject.findFirst({
+        where: { id: subjectId, projectId: session.projectId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!subject) return { error: "Subject not found." };
+    }
 
     const created = await prisma.examRoutine.create({
       data: {
@@ -905,6 +972,9 @@ export async function deleteRoutine(
     const session = await requireActionSession();
     await requireActionPermission(session, "ExamRoutines", "delete");
     const id = text(formData, "id");
+    if (!(await tenantOwns(prisma.examRoutine, id, session.projectId))) {
+      return { error: "Routine entry not found." };
+    }
     await prisma.examRoutine.delete({ where: { id } });
     await auditTenant(session, "DELETE", "ExamRoutine", id);
     revalidate(session.projectSlug, "routines");
