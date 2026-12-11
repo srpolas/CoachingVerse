@@ -5,6 +5,7 @@ import { saveCommitteeMember } from "@/server/actions/people";
 import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
+import { toDateInputValue } from "@/lib/utils";
 
 export default async function EditCommitteePage({
   params,
@@ -38,7 +39,7 @@ export default async function EditCommitteePage({
             name: "endDate",
             label: "End date",
             type: "date",
-            defaultValue: member.endDate ? member.endDate.toISOString().slice(0, 10) : "",
+            defaultValue: member.endDate ? toDateInputValue(member.endDate) : "",
           },
           { name: "photo", label: "Replace photo", type: "file" },
           { name: "status", label: "Active", type: "checkbox", defaultValue: member.status },

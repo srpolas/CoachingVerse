@@ -6,6 +6,7 @@ import {
 } from "@/lib/auth/guards";
 import type { TenantSession } from "@/lib/auth/session";
 import type { PermissionAction } from "@/lib/permissions";
+import { parseCalendarDate } from "@/lib/utils";
 
 export type FormState = { error?: string; success?: string } | null;
 
@@ -66,10 +67,19 @@ export function dateOrNull(fd: FormData, key: string): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+/**
+ * The calendar day typed into a date input, as midnight UTC. A date-only
+ * column keeps the UTC date part of what it is given, so local midnight on a
+ * server east of UTC would land on the day before.
+ */
 export function dateOnly(fd: FormData, key: string): Date | null {
+  const typed = parseCalendarDate(text(fd, key));
+  if (typed) return typed;
   const date = dateOrNull(fd, key);
   if (!date) return null;
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  return new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()),
+  );
 }
 
 export function errorMessage(error: unknown): string {

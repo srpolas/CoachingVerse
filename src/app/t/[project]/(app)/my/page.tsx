@@ -6,14 +6,14 @@ import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantRole } from "@/lib/auth/guards";
 import { loadPortalStudent, loadPortalTeacher } from "@/lib/portal";
-import { money } from "@/lib/utils";
+import { calendarDate, money } from "@/lib/utils";
 
 export const metadata = { title: "My dashboard" };
 export const dynamic = "force-dynamic";
 
 function startOfMonth() {
   const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), 1);
+  return calendarDate(new Date(now.getFullYear(), now.getMonth(), 1));
 }
 
 export default async function PortalHomePage({
@@ -28,8 +28,7 @@ export default async function PortalHomePage({
 
   if (session.role === "TEACHER") {
     const teacher = await loadPortalTeacher(session);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = calendarDate();
     const todays = teacher
       ? await prisma.teacherAttendance.findFirst({
           where: {

@@ -18,6 +18,7 @@ import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
 import { deleteCommitteeMember } from "@/server/actions/people";
+import { toDateInputValue } from "@/lib/utils";
 
 export const metadata = { title: "Committee" };
 
@@ -73,7 +74,7 @@ export default async function CommitteePage({
                 <TD>{member.mobile ?? "—"}</TD>
                 <TD className="text-muted-foreground">
                   {member.endDate
-                    ? member.endDate.toISOString().slice(0, 10)
+                    ? toDateInputValue(member.endDate)
                     : "—"}
                 </TD>
                 <TD>

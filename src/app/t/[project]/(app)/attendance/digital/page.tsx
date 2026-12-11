@@ -10,11 +10,12 @@ import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
 import { syncMachineAttendance } from "@/server/actions/attendance";
+import { calendarDate, calendarDateInput, parseCalendarDate } from "@/lib/utils";
 
 export const metadata = { title: "Digital attendance" };
 
 function todayValue() {
-  return new Date().toISOString().slice(0, 10);
+  return calendarDateInput();
 }
 
 export default async function DigitalAttendancePage({
@@ -43,7 +44,7 @@ export default async function DigitalAttendancePage({
   });
   const selectedClass = classes.find((cls) => cls.id === classId);
 
-  const dateValue = new Date(`${date}T00:00:00`);
+  const dateValue = parseCalendarDate(date) ?? calendarDate();
   type StudentLite = { id: string; code: string; name: string; roll: number };
   type AttendanceLite = { studentId: string; status: string };
   let students: StudentLite[] = [];

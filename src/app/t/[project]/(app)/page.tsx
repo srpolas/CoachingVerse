@@ -22,7 +22,12 @@ import {
 import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
 import { getQuotaUsage } from "@/lib/quota";
-import { formatCurrency, formatDate, money } from "@/lib/utils";
+import {
+  calendarDate,
+  formatCurrency,
+  formatDate,
+  money,
+} from "@/lib/utils";
 import { requireTenantSession } from "@/lib/auth/guards";
 import { notFound } from "next/navigation";
 
@@ -38,8 +43,7 @@ export default async function TenantDashboardPage({
   if (!project) notFound();
   await requireTenantSession(project);
 
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
+  const startOfToday = calendarDate();
 
   const [
     students,

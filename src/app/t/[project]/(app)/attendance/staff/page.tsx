@@ -8,6 +8,7 @@ import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
 import { saveStaffAttendance } from "@/server/actions/attendance";
+import { calendarDate, calendarDateInput, parseCalendarDate } from "@/lib/utils";
 
 export const metadata = { title: "Staff attendance" };
 
@@ -19,12 +20,12 @@ export default async function StaffAttendancePage({
   searchParams: Promise<{ date?: string }>;
 }) {
   const slug = (await params).project;
-  const { date = new Date().toISOString().slice(0, 10) } = await searchParams;
+  const { date = calendarDateInput() } = await searchParams;
   const project = await getProjectBySlug(slug);
   if (!project) notFound();
   await requireTenantSession(project);
 
-  const dateValue = new Date(`${date}T00:00:00`);
+  const dateValue = parseCalendarDate(date) ?? calendarDate();
   const [staff, existing] = await Promise.all([
     prisma.staff.findMany({
       where: { projectId: project.id, deletedAt: null },

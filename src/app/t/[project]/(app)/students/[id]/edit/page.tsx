@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
 import { saveStudent } from "@/server/actions/people";
+import { toDateInputValue } from "@/lib/utils";
 
 export default async function EditStudentPage({
   params,
@@ -79,7 +80,7 @@ export default async function EditStudentPage({
             student.familyYearlyIncome == null
               ? ""
               : String(Number(student.familyYearlyIncome)),
-          dob: student.dob ? student.dob.toISOString().slice(0, 10) : "",
+          dob: student.dob ? toDateInputValue(student.dob) : "",
           gender: student.gender ?? "",
           religion: student.religion ?? "",
           bloodGroup: student.bloodGroup ?? "",

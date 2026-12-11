@@ -20,6 +20,7 @@ import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
 import { generateClassBills } from "@/server/actions/fees";
 import { formatCurrency, money, monthName } from "@/lib/utils";
+import { calendarDateInput } from "@/lib/utils";
 
 export const metadata = { title: "Fee bills" };
 
@@ -121,7 +122,7 @@ export default async function FeeBillsPage({
                 name: "billDate",
                 label: "Bill date",
                 type: "date",
-                defaultValue: now.toISOString().slice(0, 10),
+                defaultValue: calendarDateInput(now),
               },
             ]}
           />

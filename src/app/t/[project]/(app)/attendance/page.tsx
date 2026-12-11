@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
 import { notFound } from "next/navigation";
+import { calendarDate } from "@/lib/utils";
 
 export const metadata = { title: "Attendance" };
 
@@ -19,8 +20,7 @@ export default async function AttendanceHomePage({
   if (!project) notFound();
   await requireTenantSession(project);
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const today = calendarDate();
   const [studentStatuses, teacherStatuses, staffStatuses, classes] =
     await Promise.all([
       prisma.attendance.groupBy({

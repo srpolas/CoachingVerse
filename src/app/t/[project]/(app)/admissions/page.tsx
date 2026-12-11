@@ -22,6 +22,7 @@ import {
   toggleCampaignPublish,
 } from "@/server/actions/admissions";
 import { formatDate, money } from "@/lib/utils";
+import { toDateInputValue } from "@/lib/utils";
 
 export const metadata = { title: "Admissions" };
 export const dynamic = "force-dynamic";
@@ -120,13 +121,13 @@ export default async function AdmissionsPage({
                 name: "startDate",
                 label: "Opens",
                 type: "date",
-                defaultValue: editing?.startDate ? editing.startDate.toISOString().slice(0, 10) : "",
+                defaultValue: editing?.startDate ? toDateInputValue(editing.startDate) : "",
               },
               {
                 name: "endDate",
                 label: "Closes",
                 type: "date",
-                defaultValue: editing?.endDate ? editing.endDate.toISOString().slice(0, 10) : "",
+                defaultValue: editing?.endDate ? toDateInputValue(editing.endDate) : "",
               },
               {
                 name: "isPublished",

@@ -12,6 +12,7 @@ import {
   text,
   type FormState,
 } from "./tenant-shared";
+import { calendarDateInput } from "@/lib/utils";
 
 export async function saveTemplate(
   _prev: FormState,
@@ -105,7 +106,7 @@ export async function sendMessages(
       sender: process.env.SMS_SENDER_ID ?? setting?.smsSenderId,
     };
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = calendarDateInput();
     let recipients: Recipient[] = [];
 
     if (audience === "STUDENT") {

@@ -1,4 +1,5 @@
 import type { TenantRole } from "@prisma/client";
+import { calendarDate } from "@/lib/utils";
 
 /** Roles that may keep working after an exam is locked or its deadline passed. */
 export const ENTRY_EXEMPT_ROLES: TenantRole[] = ["ADMIN", "EXAM_COMMITTEE"];
@@ -15,9 +16,7 @@ export function entryClosedReason(
   if (ENTRY_EXEMPT_ROLES.includes(role)) return null;
   if (exam.entryDisabled) return "Mark entry is disabled for this exam.";
   if (exam.closeDate) {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    if (today > exam.closeDate) {
+    if (calendarDate() > exam.closeDate) {
       return "The mark entry deadline for this exam has passed.";
     }
   }

@@ -1,10 +1,11 @@
 import type { RecordField } from "@/components/forms/record-form";
+import { toDateInputValue } from "@/lib/utils";
 
 type Initial = Record<string, unknown>;
 
 const str = (value: unknown) => (value == null ? "" : String(value));
 const dateStr = (value: unknown) =>
-  value instanceof Date ? value.toISOString().slice(0, 10) : "";
+  value instanceof Date ? toDateInputValue(value) : "";
 
 export const GENDER_OPTIONS: Array<{ value: string; label: string }> = [
   { value: "", label: "Not set" },

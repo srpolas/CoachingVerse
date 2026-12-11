@@ -17,7 +17,13 @@ import {
 import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
-import { money } from "@/lib/utils";
+import {
+  addDays,
+  calendarDate,
+  calendarDateInput,
+  money,
+  parseCalendarDate,
+} from "@/lib/utils";
 
 export const metadata = { title: "Attendance reports" };
 
@@ -61,13 +67,13 @@ export default async function AttendanceReportsPage({
 }) {
   const slug = (await params).project;
   const now = new Date();
-  const firstOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
-    .toISOString()
-    .slice(0, 10);
+  const firstOfMonth = calendarDateInput(
+    new Date(now.getFullYear(), now.getMonth(), 1),
+  );
   const {
     classId = "",
     from = firstOfMonth,
-    to = now.toISOString().slice(0, 10),
+    to = calendarDateInput(now),
     type = "STUDENT",
   } = await searchParams;
   const reportType = ["STUDENT", "TEACHER", "STAFF"].includes(type) ? type : "STUDENT";
@@ -85,8 +91,9 @@ export default async function AttendanceReportsPage({
   ]);
   const selectedClass = classes.find((cls) => cls.id === classId);
 
-  const fromDate = new Date(`${from}T00:00:00`);
-  const toDate = new Date(`${to}T23:59:59`);
+  // Date-only columns hold whole days, so the range runs up to the day after.
+  const fromDate = parseCalendarDate(from) ?? calendarDate(now);
+  const toDate = addDays(parseCalendarDate(to) ?? fromDate, 1);
 
   let people: PersonRow[] = [];
   let records: Array<{ personId: string; status: string }> = [];
@@ -103,7 +110,7 @@ export default async function AttendanceReportsPage({
           projectId: project.id,
           classId: selectedClass.id,
           subjectId: null,
-          date: { gte: fromDate, lte: toDate },
+          date: { gte: fromDate, lt: toDate },
         },
         select: { studentId: true, status: true },
       }),
@@ -123,7 +130,7 @@ export default async function AttendanceReportsPage({
         orderBy: { name: "asc" },
       }),
       prisma.teacherAttendance.findMany({
-        where: { projectId: project.id, date: { gte: fromDate, lte: toDate } },
+        where: { projectId: project.id, date: { gte: fromDate, lt: toDate } },
         select: { teacherId: true, status: true },
       }),
     ]);
@@ -140,7 +147,7 @@ export default async function AttendanceReportsPage({
         orderBy: { name: "asc" },
       }),
       prisma.staffAttendance.findMany({
-        where: { projectId: project.id, date: { gte: fromDate, lte: toDate } },
+        where: { projectId: project.id, date: { gte: fromDate, lt: toDate } },
         select: { staffId: true, status: true },
       }),
     ]);
