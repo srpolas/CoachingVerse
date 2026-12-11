@@ -83,6 +83,12 @@ export default async function FeePackagesPage({
                     >
                       Edit
                     </Link>
+                    <Link
+                      href={`/fees/packages/${pkg.id}/clone`}
+                      className="text-sm font-medium text-primary hover:underline"
+                    >
+                      Copy
+                    </Link>
                     <ConfirmForm
                       action={deleteFeePackage}
                       hidden={{ id: pkg.id }}

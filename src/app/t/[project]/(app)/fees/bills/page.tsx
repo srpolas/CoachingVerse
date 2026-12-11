@@ -19,6 +19,11 @@ import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
 import { generateClassBills } from "@/server/actions/fees";
+import {
+  CustomBillForm,
+  LateFeeForm,
+  MultiClassBillsForm,
+} from "@/components/fees/fee-bills-tools";
 import { formatCurrency, money, monthName } from "@/lib/utils";
 import { calendarDateInput } from "@/lib/utils";
 
@@ -65,6 +70,14 @@ export default async function FeeBillsPage({
       },
     }),
   ]);
+
+  // The custom bill form picks any active student of the institution.
+  const studentsForBills = await prisma.student.findMany({
+    where: { projectId: project.id, status: "ACTIVE", deletedAt: null },
+    select: { id: true, name: true, code: true, class: { select: { name: true } } },
+    orderBy: [{ classId: "asc" }, { roll: "asc" }],
+    take: 1000,
+  });
 
   const totals = invoices.reduce(
     (acc, invoice) => {
@@ -125,6 +138,59 @@ export default async function FeeBillsPage({
                 defaultValue: calendarDateInput(now),
               },
             ]}
+          />
+        </CardContent>
+      </Card>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Generate for several classes</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              One bill per active student of each chosen class; a student
+              already billed for the month is skipped.
+            </p>
+          </CardHeader>
+          <CardContent>
+            <MultiClassBillsForm
+              classes={classes.map((cls) => ({ value: cls.id, label: cls.name }))}
+              year={now.getFullYear()}
+              month={now.getMonth() + 1}
+              billDate={calendarDateInput(now)}
+            />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Late fee</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              Adds the fee to every unpaid bill of a month whose bill date is
+              older than the grace days. Each bill gets it once.
+            </p>
+          </CardHeader>
+          <CardContent>
+            <LateFeeForm year={now.getFullYear()} month={now.getMonth() + 1} />
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Custom bill</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            Bills one student for items you type in, apart from the monthly
+            bills.
+          </p>
+        </CardHeader>
+        <CardContent>
+          <CustomBillForm
+            students={studentsForBills.map((student) => ({
+              value: student.id,
+              label: `${student.class.name} · ${student.code} — ${student.name}`,
+            }))}
+            year={now.getFullYear()}
+            month={now.getMonth() + 1}
+            billDate={calendarDateInput(now)}
           />
         </CardContent>
       </Card>

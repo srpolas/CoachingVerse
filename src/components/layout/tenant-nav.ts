@@ -157,11 +157,14 @@ export function buildTenantNav(
       items: [
         ...(can(permissions, "PayPanel", "view")
           ? [
+              { href: "/fees", label: "Fee dashboard", icon: "dashboard" },
               { href: "/fees/items", label: "Fee items", icon: "money" },
               { href: "/fees/packages", label: "Fee packages", icon: "fees" },
               { href: "/fees/accounts", label: "Student accounts", icon: "users" },
               { href: "/fees/bills", label: "Bills", icon: "invoices" },
               { href: "/fees/payments", label: "Payments", icon: "payments" },
+              { href: "/fees/gateways", label: "Online payments", icon: "payments" },
+              { href: "/fees/settings", label: "Billing settings", icon: "settings" },
             ]
           : []),
       ],

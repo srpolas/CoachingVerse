@@ -13,6 +13,7 @@ import {
   Table,
 } from "@/components/ui/table";
 import { RecordForm } from "@/components/forms/record-form";
+import { FeeBulkTools } from "@/components/fees/fee-bulk-tools";
 import { ConfirmForm } from "@/components/forms/confirm-form";
 import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
@@ -32,7 +33,7 @@ export default async function FeeAccountsPage({
   if (!project) notFound();
   await requireTenantSession(project);
 
-  const [students, packages] = await Promise.all([
+  const [students, packages, classes, houses] = await Promise.all([
     prisma.student.findMany({
       where: { projectId: project.id, deletedAt: null },
       orderBy: [{ classId: "asc" }, { roll: "asc" }],
@@ -46,6 +47,16 @@ export default async function FeeAccountsPage({
       where: { projectId: project.id, deletedAt: null, isActive: true },
       orderBy: { name: "asc" },
     }),
+    prisma.class.findMany({
+      where: { projectId: project.id, deletedAt: null },
+      orderBy: { numericalOrder: "asc" },
+      select: { id: true, name: true },
+    }),
+    prisma.house.findMany({
+      where: { projectId: project.id, deletedAt: null },
+      orderBy: { order: "asc" },
+      select: { id: true, name: true, classId: true },
+    }),
   ]);
 
   return (
@@ -54,6 +65,26 @@ export default async function FeeAccountsPage({
         title="Student fee accounts"
         description="Assign packages, track balances and lock payments."
       />
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Work on a whole class</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <FeeBulkTools
+            classes={classes.map((cls) => ({ value: cls.id, label: cls.name }))}
+            sections={houses.map((house) => ({
+              value: house.id,
+              label: house.name,
+              classId: house.classId,
+            }))}
+            packages={packages.map((pkg) => ({
+              value: pkg.id,
+              label: `${pkg.name} — ${formatCurrency(money(pkg.amount))}`,
+            }))}
+          />
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
