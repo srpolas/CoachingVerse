@@ -196,6 +196,9 @@ export function buildTenantNav(
         ...(can(permissions, "Messaging", "view")
           ? [{ href: "/messaging", label: "Messaging", icon: "file" }]
           : []),
+        ...(can(permissions, "GeneralReports", "view")
+          ? [{ href: "/general-reports", label: "General reports", icon: "reports" }]
+          : []),
         ...(can(permissions, "IdCards", "view")
           ? [{ href: "/id-cards", label: "ID cards", icon: "file" }]
           : []),

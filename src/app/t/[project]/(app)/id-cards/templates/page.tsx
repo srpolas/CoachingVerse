@@ -20,6 +20,7 @@ import {
   saveCardTemplate,
   setDefaultCardTemplate,
 } from "@/server/actions/id-cards";
+import { cloneCardTemplate } from "@/server/actions/id-cards";
 
 export const metadata = { title: "ID card templates" };
 export const dynamic = "force-dynamic";
@@ -117,6 +118,16 @@ export default async function IdCardTemplatesPage({
                 {canEdit || canDelete ? (
                   <TD className="text-right">
                     <div className="flex justify-end gap-3">
+                      {canEdit ? (
+                        <ConfirmForm
+                          action={cloneCardTemplate}
+                          hidden={{ id: template.id, name: `${template.name} (copy)` }}
+                          confirmText={`Copy "${template.name}" as "${template.name} (copy)"?`}
+                          variant="ghost"
+                        >
+                          Copy
+                        </ConfirmForm>
+                      ) : null}
                       {canEdit && !template.isDefault ? (
                         <ConfirmForm
                           action={setDefaultCardTemplate}

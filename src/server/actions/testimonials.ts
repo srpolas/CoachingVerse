@@ -92,3 +92,77 @@ export async function markTestimonialIssued(
     return { error: errorMessage(error) };
   }
 }
+
+/** Marks the character certificate (general testimonial) as issued, with its memo. */
+export async function markGeneralTestimonialIssued(
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  try {
+    const session = await requireActionSession();
+    await requireActionPermission(session, "Testimonials", "edit");
+    const studentId = text(formData, "studentId");
+    const issued = text(formData, "issued") === "true";
+    const memo = optionalText(formData, "memo");
+    const student = await prisma.student.findFirst({
+      where: { id: studentId, projectId: session.projectId, deletedAt: null },
+      select: { id: true, name: true },
+    });
+    if (!student) return { error: "Student not found." };
+    await prisma.student.update({
+      where: { id: studentId },
+      data: issued
+        ? {
+            generalTestimonialIssued: true,
+            generalTestimonialMemo: memo ?? `GT${String(Date.now()).slice(-6)}`,
+            generalTestimonialDate: new Date(),
+          }
+        : {
+            generalTestimonialIssued: false,
+            generalTestimonialMemo: null,
+            generalTestimonialDate: null,
+          },
+    });
+    await auditTenant(session, "GENERAL_TESTIMONIAL", "Student", studentId, { issued });
+    revalidatePath(`/t/${session.projectSlug}/testimonials`);
+    return {
+      success: issued ? "Character certificate marked as issued." : "Character certificate marked as not issued.",
+    };
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+}
+
+/** Records the reason and date a transfer certificate was issued. */
+export async function markTransferCertificate(
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  try {
+    const session = await requireActionSession();
+    await requireActionPermission(session, "Testimonials", "edit");
+    const studentId = text(formData, "studentId");
+    const issue = text(formData, "issue") === "true";
+    const reason = optionalText(formData, "reason");
+    const student = await prisma.student.findFirst({
+      where: { id: studentId, projectId: session.projectId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!student) return { error: "Student not found." };
+    await prisma.student.update({
+      where: { id: studentId },
+      data: issue
+        ? { tcReason: reason ?? "Transfer on request", tcDate: new Date(), status: "TC" }
+        : { tcReason: null, tcDate: null, status: "ACTIVE" },
+    });
+    await auditTenant(session, "TRANSFER_CERTIFICATE", "Student", studentId, {
+      issue,
+      reason,
+    });
+    revalidatePath(`/t/${session.projectSlug}/testimonials`);
+    revalidatePath(`/t/${session.projectSlug}/students`);
+    return { success: issue ? "Transfer certificate issued." : "Transfer certificate withdrawn." };
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+}

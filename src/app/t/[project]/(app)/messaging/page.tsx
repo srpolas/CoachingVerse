@@ -70,9 +70,17 @@ export default async function MessagingPage({
         title="Messaging"
         description="Send SMS or WhatsApp messages with merge tags, and review delivery."
         actions={
-          <Link href="/messaging/templates">
-            <Button variant="outline">Templates</Button>
-          </Link>
+          <>
+            <Link href="/messaging/results">
+              <Button variant="outline">Send results</Button>
+            </Link>
+            <Link href="/messaging/reports">
+              <Button variant="outline">Delivery report</Button>
+            </Link>
+            <Link href="/messaging/templates">
+              <Button variant="outline">Templates</Button>
+            </Link>
+          </>
         }
       />
 

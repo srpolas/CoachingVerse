@@ -23,6 +23,7 @@ import {
   markTestimonialIssued,
   savePublicExam,
 } from "@/server/actions/testimonials";
+import { markGeneralTestimonialIssued } from "@/server/actions/testimonials";
 import { formatDate } from "@/lib/utils";
 
 export const metadata = { title: "Testimonials & TC" };
@@ -247,13 +248,14 @@ export default async function TestimonialsPage({
               <TH>Name</TH>
               <TH>Section</TH>
               <TH>Public exam</TH>
-              <TH>Issued</TH>
+              <TH>Exam testimonial</TH>
+              <TH>Character certificate</TH>
               {canEdit ? <TH /> : null}
             </TR>
           </THead>
           <TBody>
             {students.length === 0 ? (
-              <EmptyRow colSpan={canEdit ? 6 : 5} message="No students." />
+              <EmptyRow colSpan={canEdit ? 7 : 6} message="No students." />
             ) : (
               students.map((student) => {
                 const exam = publicExamOf(student);
@@ -272,6 +274,13 @@ export default async function TestimonialsPage({
                         tone={student.testimonialIssued ? "success" : "neutral"}
                       >
                         {student.testimonialIssued ? "Issued" : "Not issued"}
+                      </Badge>
+                    </TD>
+                    <TD>
+                      <Badge
+                        tone={student.generalTestimonialIssued ? "success" : "neutral"}
+                      >
+                        {student.generalTestimonialIssued ? "Issued" : "Not issued"}
                       </Badge>
                     </TD>
                     {canEdit ? (
@@ -302,6 +311,45 @@ export default async function TestimonialsPage({
                               Mark issued
                             </ConfirmForm>
                           )}
+                          <Link
+                            href={`/testimonials/${student.id}/print?type=exam`}
+                            target="_blank"
+                            className="text-sm font-medium text-primary hover:underline"
+                          >
+                            Print
+                          </Link>
+                          <details className="text-xs">
+                            <summary className="cursor-pointer text-muted-foreground">
+                              Character certificate
+                            </summary>
+                            <div className="mt-2 space-y-2">
+                              <RecordForm
+                                action={markGeneralTestimonialIssued}
+                                submitLabel={student.generalTestimonialIssued ? "Mark as not issued" : "Mark as issued"}
+                                hidden={{
+                                  studentId: student.id,
+                                  issued: student.generalTestimonialIssued ? "false" : "true",
+                                }}
+                                fields={[
+                                  {
+                                    name: "memo",
+                                    label: "Memo number",
+                                    placeholder: "Made up when left blank",
+                                    defaultValue: student.generalTestimonialMemo ?? "",
+                                  },
+                                ]}
+                              />
+                              {student.generalTestimonialIssued ? (
+                                <Link
+                                  href={`/testimonials/${student.id}/print?type=general`}
+                                  target="_blank"
+                                  className="text-sm font-medium text-primary hover:underline"
+                                >
+                                  Print character certificate
+                                </Link>
+                              ) : null}
+                            </div>
+                          </details>
                           <details className="text-xs">
                             <summary className="cursor-pointer text-muted-foreground">
                               Public exam

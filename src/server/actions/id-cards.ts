@@ -176,3 +176,36 @@ export async function updateCardStatus(
     return { error: errorMessage(error) };
   }
 }
+
+/** Copies an ID card template under a new name. */
+export async function cloneCardTemplate(
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  try {
+    const session = await requireActionSession();
+    await requireActionPermission(session, "IdCards", "add");
+    const id = text(formData, "id");
+    const name = text(formData, "name");
+    if (!id || !name) return { error: "Choose a template and give the copy a name." };
+    const source = await prisma.idCardTemplate.findFirst({
+      where: { id, projectId: session.projectId, deletedAt: null },
+    });
+    if (!source) return { error: "Template not found." };
+    await prisma.idCardTemplate.create({
+      data: {
+        projectId: session.projectId,
+        name,
+        targetType: source.targetType,
+        backgroundUrl: source.backgroundUrl,
+        layout: source.layout ?? undefined,
+        isDefault: false,
+      },
+    });
+    await auditTenant(session, "CLONE", "IdCardTemplate", id, { name });
+    revalidatePath(`/t/${session.projectSlug}/id-cards/templates`);
+    return { success: `Copied the template as “${name}”.` };
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+}

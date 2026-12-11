@@ -196,3 +196,133 @@ export async function sendMessages(
     return { error: errorMessage(error) };
   }
 }
+
+/**
+ * Texts each student's guardian the result of one exam: GPA, marks and
+ * position. A student is messaged once per exam, so the button can be pressed
+ * again after more results are entered.
+ */
+export async function sendResultMessages(
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  try {
+    const session = await requireActionSession();
+    await requireActionPermission(session, "Messaging", "add");
+    const examId = text(formData, "examId");
+    if (!examId) return { error: "Choose an exam." };
+    const exam = await prisma.exam.findFirst({
+      where: { id: examId, projectId: session.projectId, deletedAt: null },
+      select: { id: true, name: true, resultSheetName: true, classId: true },
+    });
+    if (!exam) return { error: "Exam not found." };
+
+    const setting = await prisma.projectSetting.findUnique({
+      where: { projectId: session.projectId },
+    });
+    const config = {
+      url: process.env.SMS_API_URL ?? setting?.smsApiUrl,
+      key: process.env.SMS_API_KEY ?? setting?.smsApiKey,
+      sender: process.env.SMS_SENDER_ID ?? setting?.smsSenderId,
+    };
+    if (!config.url || !config.key) {
+      return { error: "SMS gateway is not configured in Settings." };
+    }
+
+    const { getExamResults } = await import("@/lib/results");
+    const results = await getExamResults(session.projectId, exam.id);
+    if (!results) return { error: "Exam not found." };
+    const candidates = results.rows.filter((row) => row.attended && !row.incomplete);
+    if (candidates.length === 0) {
+      return { error: "No complete result to send yet." };
+    }
+
+    const templateId = optionalText(formData, "templateId");
+    const template = templateId
+      ? await prisma.messageTemplate.findFirst({
+          where: { id: templateId, projectId: session.projectId, deletedAt: null },
+          select: { body: true },
+        })
+      : null;
+    const category = `RESULT:${exam.id}`;
+    const already = await prisma.messageLog.findMany({
+      where: {
+        projectId: session.projectId,
+        category,
+        studentId: { in: candidates.map((row) => row.id) },
+      },
+      select: { studentId: true },
+    });
+    const sentTo = new Set(already.map((row) => row.studentId));
+    const pending = candidates.filter((row) => !sentTo.has(row.id));
+    if (pending.length === 0) {
+      return { success: `Every result of ${exam.name} was already sent.` };
+    }
+
+    const mobiles = await prisma.student.findMany({
+      where: { projectId: session.projectId, id: { in: pending.map((row) => row.id) } },
+      select: { id: true, studentMobile: true, guardianMobile: true },
+    });
+    const phoneOf = new Map(
+      mobiles.map((row) => [row.id, row.guardianMobile ?? row.studentMobile]),
+    );
+    const orgName = setting?.orgName ?? session.projectSlug;
+
+    let sent = 0;
+    let failed = 0;
+    let skipped = 0;
+    for (const row of pending) {
+      const phone = phoneOf.get(row.id);
+      if (!phone) {
+        skipped += 1;
+        continue;
+      }
+      const context = {
+        StudentName: row.name,
+        StudentCode: row.code,
+        ClassName: results.exam.className,
+        ExamName: exam.resultSheetName || exam.name,
+        GPA: row.gpa.toFixed(2),
+        TotalMark: row.totalMarks,
+        Position: row.positionInGroup,
+        Result: row.status,
+        OrgName: orgName,
+      };
+      const body = template
+        ? mergeTags(template.body, context)
+        : `${row.name} (${row.code}) scored GPA ${row.gpa.toFixed(2)} in ${exam.resultSheetName || exam.name}, ${results.exam.className}. Result: ${row.status}, position ${row.positionInGroup}. - ${orgName}`;
+      const result = await deliverMessage("SMS", phone, body, config);
+      await prisma.messageLog.create({
+        data: {
+          projectId: session.projectId,
+          channel: "SMS",
+          recipient: phone,
+          recipientName: row.name,
+          studentId: row.id,
+          category,
+          templateId: templateId ?? null,
+          body,
+          status: result.ok ? "SENT" : "FAILED",
+          reference: result.reference,
+          error: result.error,
+          sentById: session.sub,
+        },
+      });
+      if (result.ok) sent += 1;
+      else failed += 1;
+    }
+    await auditTenant(session, "SEND_RESULTS", "MessageLog", exam.id, {
+      sent,
+      failed,
+      skipped,
+    });
+    revalidatePath(`/t/${session.projectSlug}/messaging`);
+    return {
+      success: `Sent ${sent} result message(s)${failed > 0 ? `, ${failed} failed` : ""}${
+        skipped > 0 ? `, ${skipped} had no number on file` : ""
+      }.`,
+    };
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+}

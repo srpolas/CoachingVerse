@@ -4,6 +4,9 @@ import { PrintButton } from "@/components/print-button";
 import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
+import { requestOrigin } from "@/lib/exam-documents";
+import { idVerifyQuery } from "@/lib/id-verify";
+import { qrDataUrl } from "@/lib/qr";
 
 export const metadata = { title: "Print ID cards" };
 export const dynamic = "force-dynamic";
@@ -101,6 +104,18 @@ export default async function IdCardPrintPage({
     }));
   }
 
+  // A student card carries a signed code to its verification page.
+  const qrByPerson = new Map<string, string>();
+  if (target === "STUDENT") {
+    const origin = await requestOrigin();
+    for (const person of people) {
+      const query = idVerifyQuery(person.id);
+      if (!query) continue;
+      const url = await qrDataUrl(`${origin}/t/${project.slug}/portal/verify-id?${query}`, 96);
+      if (url) qrByPerson.set(person.id, url);
+    }
+  }
+
   const template = await prisma.idCardTemplate.findFirst({
     where: { projectId: project.id, targetType: target, deletedAt: null },
     orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
@@ -171,9 +186,18 @@ export default async function IdCardPrintPage({
                   <p className="mt-1 truncate text-xs font-semibold">{person.name}</p>
                   <p className="truncate text-[9px] text-gray-700">{person.subtitle}</p>
                   <p className="font-mono text-[8px] text-gray-500">{person.code}</p>
-                  <div className="absolute inset-x-0 bottom-2 flex items-center justify-between px-3 text-[7px] text-gray-500">
+                  <div className="absolute inset-x-0 bottom-2 flex items-end justify-between px-3 text-[7px] text-gray-500">
                     <span>ID card</span>
-                    <span style={{ color: accent }}>· · ·</span>
+                    {qrByPerson.get(person.id) ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={qrByPerson.get(person.id)}
+                        alt="Verify"
+                        className="h-10 w-10"
+                      />
+                    ) : (
+                      <span style={{ color: accent }}>· · ·</span>
+                    )}
                   </div>
                 </div>
               </div>
