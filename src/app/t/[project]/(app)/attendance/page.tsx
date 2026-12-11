@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { CalendarCheck } from "lucide-react";
 import { PageHeader } from "@/components/ui/layout";
+import { AttendanceTabs } from "@/components/attendance/attendance-tabs";
 import { Card, CardContent } from "@/components/ui/card";
 import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
@@ -76,6 +77,7 @@ export default async function AttendanceHomePage({
         title="Attendance"
         description="Daily marking, monthly percentages and collegiate classification."
       />
+      <AttendanceTabs active="/attendance" />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Card className="p-5">

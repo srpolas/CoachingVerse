@@ -9,7 +9,8 @@ import { RecordForm } from "@/components/forms/record-form";
 import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
-import { syncMachineAttendance } from "@/server/actions/attendance";
+import { sendAbsentSms, syncMachineAttendance } from "@/server/actions/attendance";
+import { ConfirmForm } from "@/components/forms/confirm-form";
 import { calendarDate, calendarDateInput, parseCalendarDate } from "@/lib/utils";
 
 export const metadata = { title: "Digital attendance" };
@@ -163,6 +164,22 @@ export default async function DigitalAttendancePage({
           Select a class to load the attendance sheet.
         </p>
       )}
+
+      <Card className="p-5">
+        <h2 className="mb-1 text-sm font-semibold">Message the absentees&apos; guardians</h2>
+        <p className="mb-3 text-xs text-muted-foreground">
+          Sends one message to the guardian of each student marked absent on
+          this date. A student already messaged for the same day is skipped, so
+          the button can be pressed again without repeating.
+        </p>
+        <ConfirmForm
+          action={sendAbsentSms}
+          hidden={{ date, ...(selectedClass ? { classId: selectedClass.id } : {}) }}
+          confirmText={`Send an absence message for ${date}${selectedClass ? ` in ${selectedClass.name}` : ""}? Students already messaged that day are skipped.`}
+        >
+          Send absent messages
+        </ConfirmForm>
+      </Card>
     </div>
   );
 }

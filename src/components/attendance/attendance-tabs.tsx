@@ -4,11 +4,14 @@ import { cn } from "@/lib/utils";
 const TABS = [
   { href: "/attendance", label: "Overview" },
   { href: "/attendance/digital", label: "Digital" },
+  { href: "/attendance/subjects", label: "Subjects" },
   { href: "/attendance/teachers", label: "Teachers" },
   { href: "/attendance/staff", label: "Staff" },
+  { href: "/attendance/schedules", label: "Timings" },
   { href: "/attendance/reports", label: "Reports" },
 ];
 
+/** Links between the attendance pages; `active` is the href of the current one. */
 export function AttendanceTabs({ active }: { active: string }) {
   return (
     <div className="flex flex-wrap items-center gap-2">

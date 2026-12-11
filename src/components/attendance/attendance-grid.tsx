@@ -3,7 +3,10 @@
 import { useActionState, useMemo, useRef, useState } from "react";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { useActionFormSync } from "@/components/forms/use-action-form-sync";
-import { saveDigitalAttendance } from "@/server/actions/attendance";
+import {
+  saveDigitalAttendance,
+  saveSubjectAttendance,
+} from "@/server/actions/attendance";
 import type { FormState } from "@/components/forms/record-form";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -22,13 +25,18 @@ export function AttendanceGrid({
   classId,
   date,
   students,
+  subjectId,
+  period,
 }: {
   classId: string;
   date: string;
   students: Student[];
+  /** With a subject the sheet is one period's attendance, not the whole day. */
+  subjectId?: string;
+  period?: number | null;
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(
-    saveDigitalAttendance,
+    subjectId ? saveSubjectAttendance : saveDigitalAttendance,
     null,
   );
   // React resets the form after the action finishes; put back the values the
@@ -68,6 +76,8 @@ export function AttendanceGrid({
     <form ref={formRef} onSubmit={rememberValues} action={action} className="space-y-4">
       <input type="hidden" name="classId" value={classId} />
       <input type="hidden" name="date" value={date} />
+      {subjectId ? <input type="hidden" name="subjectId" value={subjectId} /> : null}
+      {period ? <input type="hidden" name="period" value={period} /> : null}
       <input
         type="hidden"
         name="rows"

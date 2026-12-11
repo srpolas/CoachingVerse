@@ -209,6 +209,21 @@ export default async function AttendanceReportsPage({
         </Button>
       </form>
 
+      <div className="no-print flex flex-wrap gap-3 text-sm">
+        <a
+          href={`/attendance/reports/monthly?classId=${classId}`}
+          className="rounded-lg border border-border bg-background px-3 py-2 font-medium hover:bg-muted"
+        >
+          Monthly sheet
+        </a>
+        <a
+          href={`/attendance/reports/subjects?classId=${classId}&from=${from}&to=${to}`}
+          className="rounded-lg border border-border bg-background px-3 py-2 font-medium hover:bg-muted"
+        >
+          Subject-wise report
+        </a>
+      </div>
+
       {needsClass ? (
         <p className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
           Select a class to generate the attendance report.
@@ -264,7 +279,14 @@ export default async function AttendanceReportsPage({
                     {reportType === "STUDENT" ? (
                       <>
                         <TD>{person.roll}</TD>
-                        <TD className="font-medium">{person.name}</TD>
+                        <TD className="font-medium">
+                          <a
+                            href={`/attendance/reports/student/${person.id}?from=${from}&to=${to}`}
+                            className="text-primary hover:underline"
+                          >
+                            {person.name}
+                          </a>
+                        </TD>
                         <TD>{person.houseName ?? "—"}</TD>
                       </>
                     ) : (
