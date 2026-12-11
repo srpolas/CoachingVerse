@@ -3,10 +3,12 @@ import { PageHeader } from "@/components/ui/layout";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { MarkEntryForm } from "@/components/exams/mark-entry-form";
+import { RegradeButton } from "@/components/exams/regrade-button";
 import { prisma } from "@/lib/db";
+import { entryClosedReason } from "@/lib/exam-entry";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
-import { money } from "@/lib/utils";
+import { formatDate, money } from "@/lib/utils";
 
 export const metadata = { title: "Mark entry" };
 
@@ -171,17 +173,30 @@ export default async function MarksPage({
     };
   });
 
+  const closedFor = entryClosedReason(selectedExam, session.role);
+  const enteredCount = rows.filter(
+    (row) => row.isAbsent || Object.values(row.marks).some((value) => value != null),
+  ).length;
+
   return (
     <div className="space-y-6">
       <PageHeader
         title={`${selectedExam.name} — ${examSubject.subject.name}`}
         description={`${selectedExam.class.name} · Full mark ${Number(
           examSubject.fullMark,
-        )} · Pass ${Number(examSubject.overallPassMark)} · ${rows.length} students`}
+        )} · Pass ${Number(examSubject.overallPassMark)} · ${enteredCount} of ${
+          rows.length
+        } students entered`}
         actions={
-          <a href={`/exams/${selectedExam.id}`}>
-            <Button variant="outline">Back to exam</Button>
-          </a>
+          <>
+            <RegradeButton
+              examId={selectedExam.id}
+              subjectId={selected.subjectId}
+            />
+            <a href={`/exams/${selectedExam.id}`}>
+              <Button variant="outline">Back to exam</Button>
+            </a>
+          </>
         }
       />
       <form method="get" className="flex flex-wrap items-center gap-2 text-sm">
@@ -202,12 +217,17 @@ export default async function MarksPage({
         <Button type="submit" variant="outline" size="sm">
           Switch
         </Button>
-        {selectedExam.entryDisabled ? (
-          <span className="rounded-full bg-rose-50 px-3 py-1 text-xs font-medium text-rose-700">
-            Entry disabled by admin
+        {selectedExam.closeDate ? (
+          <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
+            Entry closes {formatDate(selectedExam.closeDate)}
           </span>
         ) : null}
       </form>
+      {closedFor ? (
+        <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+          {closedFor} Marks are shown read-only.
+        </p>
+      ) : null}
       <MarkEntryForm
         examId={selectedExam.id}
         subjectId={selected.subjectId}
@@ -220,7 +240,7 @@ export default async function MarksPage({
             component.convertTo == null ? null : Number(component.convertTo),
         }))}
         students={rows}
-        disabled={selectedExam.entryDisabled}
+        disabled={Boolean(closedFor)}
       />
     </div>
   );

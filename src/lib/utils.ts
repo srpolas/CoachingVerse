@@ -65,6 +65,18 @@ export function monthName(month: number): string {
   return new Date(2024, month - 1, 1).toLocaleString("en-GB", { month: "long" });
 }
 
+/** "YYYY-MM-DD" in local time, as a date input expects it. */
+export function toDateInputValue(
+  value: Date | string | null | undefined,
+): string {
+  if (!value) return "";
+  const date = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(date.getTime())) return "";
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
 export function makeInvoiceNumber(sequence: number): string {
   const now = new Date();
   return `INV-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}-${String(sequence).padStart(4, "0")}`;

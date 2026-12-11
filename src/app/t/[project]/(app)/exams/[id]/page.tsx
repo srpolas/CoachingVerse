@@ -1,6 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ClipboardList, FileText, IdCard, Lock, Unlock } from "lucide-react";
+import {
+  ClipboardList,
+  FileText,
+  IdCard,
+  Lock,
+  Pencil,
+  Unlock,
+} from "lucide-react";
 import { PageHeader } from "@/components/ui/layout";
 import {
   Badge,
@@ -22,16 +29,18 @@ import {
 import { RecordForm } from "@/components/forms/record-form";
 import { ConfirmForm } from "@/components/forms/confirm-form";
 import { ExamSubjectEditor } from "@/components/exams/exam-subject-editor";
+import { AddExamSubjectForm } from "@/components/exams/add-exam-subject-form";
+import { RegradeButton } from "@/components/exams/regrade-button";
 import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
-import { requireTenantSession } from "@/lib/auth/guards";
+import { canUser, requireTenantSession } from "@/lib/auth/guards";
+import { entryClosedReason } from "@/lib/exam-entry";
 import {
   applyClassTestMarks,
   deleteExamSubject,
-  saveExamSubject,
   toggleExamFlag,
 } from "@/server/actions/exams";
-import { formatDate } from "@/lib/utils";
+import { formatDate, money } from "@/lib/utils";
 
 export default async function ExamDetailPage({
   params,
@@ -41,7 +50,7 @@ export default async function ExamDetailPage({
   const { project: slug, id } = await params;
   const project = await getProjectBySlug(slug);
   if (!project) notFound();
-  await requireTenantSession(project);
+  const session = await requireTenantSession(project);
 
   const exam = await prisma.exam.findFirst({
     where: { id, projectId: project.id, deletedAt: null },
@@ -49,11 +58,17 @@ export default async function ExamDetailPage({
       class: true,
       subjects: {
         include: {
-          subject: true,
+          subject: {
+            include: {
+              markingOptions: {
+                where: { status: true },
+                orderBy: { order: "asc" },
+              },
+            },
+          },
           components: { orderBy: { order: "asc" } },
-          _count: { select: { components: true } },
         },
-        orderBy: { createdAt: "asc" },
+        orderBy: [{ order: "asc" }, { createdAt: "asc" }],
       },
       _count: { select: { marks: true, admitCards: true, routines: true } },
     },
@@ -61,23 +76,88 @@ export default async function ExamDetailPage({
   if (!exam) notFound();
 
   const usedSubjects = new Set(exam.subjects.map((subject) => subject.subjectId));
-  const availableSubjects = await prisma.subject.findMany({
-    where: {
-      projectId: project.id,
-      classId: exam.classId,
-      deletedAt: null,
-      id: { notIn: [...usedSubjects] },
-    },
-    orderBy: [{ numericalOrder: "asc" }, { name: "asc" }],
-  });
+  const [availableSubjects, students, enrollments, markCounts] =
+    await Promise.all([
+      prisma.subject.findMany({
+        where: {
+          projectId: project.id,
+          classId: exam.classId,
+          deletedAt: null,
+          id: { notIn: [...usedSubjects] },
+        },
+        orderBy: [{ numericalOrder: "asc" }, { name: "asc" }],
+        include: { markingOptions: { where: { status: true } } },
+      }),
+      prisma.student.findMany({
+        where: { projectId: project.id, classId: exam.classId, deletedAt: null },
+        select: { id: true },
+      }),
+      prisma.studentSubject.findMany({
+        where: {
+          projectId: project.id,
+          student: { classId: exam.classId, deletedAt: null },
+        },
+        select: { studentId: true, subjectId: true },
+      }),
+      prisma.examMark.groupBy({
+        by: ["subjectId"],
+        where: { projectId: project.id, examId: exam.id },
+        _count: { _all: true },
+      }),
+    ]);
+  const canEdit = await canUser(session, "Exams", "edit");
+
+  const enteredBySubject = new Map(
+    markCounts.map((row) => [row.subjectId, row._count._all]),
+  );
+  // A subject taken by named students is marked for those students only.
+  const rosterSize = (subjectId: string) => {
+    const enrolled = enrollments.filter(
+      (row) => row.subjectId === subjectId,
+    ).length;
+    return enrolled > 0 ? enrolled : students.length;
+  };
+  const round2 = (value: number) =>
+    Math.round((value + Number.EPSILON) * 100) / 100;
+
+  const closedFor = entryClosedReason(exam, session.role);
+
+  const flagButton = (
+    flag: string,
+    current: boolean,
+    labels: { on: string; off: string },
+  ) => (
+    <form action={toggleExamFlag}>
+      <input type="hidden" name="examId" value={exam.id} />
+      <input type="hidden" name="flag" value={flag} />
+      <input type="hidden" name="value" value={current ? "false" : "true"} />
+      <Button type="submit" variant="outline" size="sm">
+        {flag.endsWith("Disabled") ? (
+          current ? (
+            <Unlock className="h-4 w-4" />
+          ) : (
+            <Lock className="h-4 w-4" />
+          )
+        ) : null}
+        {current ? labels.on : labels.off}
+      </Button>
+    </form>
+  );
 
   return (
     <div className="space-y-6">
       <PageHeader
         title={exam.name}
-        description={`${exam.code} · ${exam.class.name} · ${
-          exam.category === "MODEL_TEST" ? "Model test" : "Main exam"
-        }`}
+        description={[
+          exam.resultSheetName
+            ? `Printed as “${exam.resultSheetName}”`
+            : null,
+          exam.code,
+          exam.class.name,
+          exam.category === "MODEL_TEST" ? "Model test" : "Main exam",
+        ]
+          .filter(Boolean)
+          .join(" · ")}
         actions={
           <>
             <Link href={`/marks?examId=${exam.id}`}>
@@ -95,6 +175,13 @@ export default async function ExamDetailPage({
                 <IdCard className="h-4 w-4" /> Admit cards
               </Button>
             </Link>
+            {canEdit ? (
+              <Link href={`/exams/${exam.id}/edit`}>
+                <Button variant="outline">
+                  <Pencil className="h-4 w-4" /> Edit
+                </Button>
+              </Link>
+            ) : null}
           </>
         }
       />
@@ -106,56 +193,57 @@ export default async function ExamDetailPage({
         <Badge tone={exam.entryDisabled ? "danger" : "info"}>
           Entry {exam.entryDisabled ? "disabled" : "open"}
         </Badge>
+        {!exam.isVisible ? <Badge tone="warning">Hidden from lists</Badge> : null}
         <Badge tone="outline">
           {exam.startDate ? formatDate(exam.startDate) : "No date"}
           {exam.endDate ? ` – ${formatDate(exam.endDate)}` : ""}
         </Badge>
+        <Badge tone="outline">
+          {exam.closeDate
+            ? `Mark entry closes ${formatDate(exam.closeDate)}`
+            : "No entry deadline"}
+        </Badge>
         <Badge tone="outline">{exam._count.marks} marks saved</Badge>
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        <form action={toggleExamFlag}>
-          <input type="hidden" name="examId" value={exam.id} />
-          <input type="hidden" name="flag" value="entryDisabled" />
-          <input type="hidden" name="value" value={exam.entryDisabled ? "false" : "true"} />
-          <Button type="submit" variant="outline" size="sm">
-            {exam.entryDisabled ? <Unlock className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
-            {exam.entryDisabled ? "Enable mark entry" : "Disable mark entry"}
-          </Button>
-        </form>
-        <form action={toggleExamFlag}>
-          <input type="hidden" name="examId" value={exam.id} />
-          <input type="hidden" name="flag" value="mainResultPublished" />
-          <input type="hidden" name="value" value={exam.mainResultPublished ? "false" : "true"} />
-          <Button type="submit" variant={exam.mainResultPublished ? "outline" : "default"} size="sm">
-            {exam.mainResultPublished ? "Unpublish result" : "Publish result"}
-          </Button>
-        </form>
-        <form action={toggleExamFlag}>
-          <input type="hidden" name="examId" value={exam.id} />
-          <input type="hidden" name="flag" value="classTestResultPublished" />
-          <input
-            type="hidden"
-            name="value"
-            value={exam.classTestResultPublished ? "false" : "true"}
-          />
-          <Button
-            type="submit"
-            variant={exam.classTestResultPublished ? "outline" : "outline"}
-            size="sm"
-          >
-            {exam.classTestResultPublished
-              ? "Unpublish class-test result"
-              : "Publish class-test result"}
-          </Button>
-        </form>
-      </div>
+      {closedFor ? (
+        <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+          {closedFor} Administrators can still enter and correct marks.
+        </p>
+      ) : null}
+
+      {canEdit ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {flagButton("entryDisabled", exam.entryDisabled, {
+            on: "Enable mark entry",
+            off: "Disable mark entry",
+          })}
+          {flagButton("classTestEntryDisabled", exam.classTestEntryDisabled, {
+            on: "Enable class-test entry",
+            off: "Disable class-test entry",
+          })}
+          {flagButton("mainResultPublished", exam.mainResultPublished, {
+            on: "Unpublish result",
+            off: "Publish result",
+          })}
+          {flagButton(
+            "classTestResultPublished",
+            exam.classTestResultPublished,
+            {
+              on: "Unpublish class-test result",
+              off: "Publish class-test result",
+            },
+          )}
+          <RegradeButton examId={exam.id} label="Re-grade whole exam" />
+        </div>
+      ) : null}
 
       <Card>
         <CardHeader>
           <CardTitle>Exam subjects</CardTitle>
           <p className="text-sm text-muted-foreground">
             Each subject carries its own components, pass rules and full marks.
+            Changing them re-grades the marks already saved.
           </p>
         </CardHeader>
         <CardContent className="p-0">
@@ -166,7 +254,7 @@ export default async function ExamDetailPage({
                 <TH>Full mark</TH>
                 <TH>Pass</TH>
                 <TH>Passing type</TH>
-                <TH>Components</TH>
+                <TH>Marks entered</TH>
                 <TH>Settings</TH>
                 <TH />
               </TR>
@@ -175,138 +263,184 @@ export default async function ExamDetailPage({
               {exam.subjects.length === 0 ? (
                 <EmptyRow colSpan={7} message="Add the first subject below." />
               ) : (
-                exam.subjects.map((examSubject) => (
-                  <TR key={examSubject.id}>
-                    <TD className="font-medium">{examSubject.subject.name}</TD>
-                    <TD>{Number(examSubject.fullMark)}</TD>
-                    <TD>{Number(examSubject.overallPassMark)}</TD>
-                    <TD>{examSubject.passingType}</TD>
-                    <TD>
-                      {examSubject.components
-                        .map((component) => component.componentKey)
-                        .join(", ") || "—"}
-                    </TD>
-                    <TD>
-                      <ExamSubjectEditor
-                        examSubject={{
-                          id: examSubject.id,
-                          name: examSubject.subject.name,
-                          fullMark: String(Number(examSubject.fullMark)),
-                          overallPassMark: String(
-                            Number(examSubject.overallPassMark),
-                          ),
-                          passingType: examSubject.passingType,
-                          components: examSubject.components.map((component) => ({
-                            id: component.id,
-                            componentKey: component.componentKey,
-                            label: component.label,
-                            totalMark: String(Number(component.totalMark)),
-                            passMark: String(Number(component.passMark)),
-                            convertTo:
-                              component.convertTo == null
-                                ? null
-                                : String(Number(component.convertTo)),
-                            convertPass:
-                              component.convertPass == null
-                                ? null
-                                : String(Number(component.convertPass)),
-                          })),
-                        }}
-                      />
-                      <details className="mt-2 text-xs">
-                        <summary className="cursor-pointer text-muted-foreground">
-                          Class-test carry-over
-                        </summary>
-                        <div className="mt-2">
-                          <RecordForm
-                            action={applyClassTestMarks}
-                            submitLabel="Apply class-test marks"
-                            hidden={{
-                              examId: exam.id,
-                              subjectId: examSubject.subjectId,
+                exam.subjects.map((examSubject) => {
+                  const roster = rosterSize(examSubject.subjectId);
+                  const entered = enteredBySubject.get(examSubject.subjectId) ?? 0;
+                  const inExam = new Set(
+                    examSubject.components.map((component) => component.componentKey),
+                  );
+                  return (
+                    <TR key={examSubject.id}>
+                      <TD className="font-medium">
+                        {examSubject.subject.name}
+                        <span className="block text-xs font-normal text-muted-foreground">
+                          {examSubject.components
+                            .map((component) => component.componentKey)
+                            .join(", ") || "No components"}
+                        </span>
+                      </TD>
+                      <TD>{Number(examSubject.fullMark)}</TD>
+                      <TD>{Number(examSubject.overallPassMark)}</TD>
+                      <TD>
+                        {examSubject.passingType === "INDIVIDUAL"
+                          ? "Each component"
+                          : "Overall total"}
+                      </TD>
+                      <TD>
+                        <span
+                          className={
+                            entered >= roster && roster > 0
+                              ? "font-medium text-emerald-700"
+                              : ""
+                          }
+                        >
+                          {entered} / {roster}
+                        </span>
+                      </TD>
+                      <TD>
+                        {canEdit ? (
+                          <ExamSubjectEditor
+                            key={examSubject.components
+                              .map((component) => component.id)
+                              .join(",")}
+                            examSubject={{
+                              id: examSubject.id,
+                              name: examSubject.subject.name,
+                              fullMark: String(Number(examSubject.fullMark)),
+                              overallPassMark: String(
+                                Number(examSubject.overallPassMark),
+                              ),
+                              passingType: examSubject.passingType,
+                              components: examSubject.components.map(
+                                (component) => ({
+                                  id: component.id,
+                                  componentKey: component.componentKey,
+                                  label: component.label,
+                                  totalMark: String(Number(component.totalMark)),
+                                  passMark: String(Number(component.passMark)),
+                                  convertTo:
+                                    component.convertTo == null
+                                      ? null
+                                      : String(Number(component.convertTo)),
+                                  convertPass:
+                                    component.convertPass == null
+                                      ? null
+                                      : String(Number(component.convertPass)),
+                                  includeClassTest: component.includeClassTest,
+                                }),
+                              ),
+                              addable: examSubject.subject.markingOptions
+                                .filter((option) => !inExam.has(option.componentKey))
+                                .map((option) => ({
+                                  componentKey: option.componentKey,
+                                  label: option.label,
+                                  totalMark: String(Number(option.totalMark)),
+                                  passMark: String(Number(option.passMark)),
+                                })),
                             }}
-                            fields={[
-                              {
-                                name: "percent",
-                                label: "Percent of class-test average",
-                                type: "number",
-                                min: 1,
-                                max: 100,
-                                defaultValue: 100,
-                              },
-                            ]}
                           />
+                        ) : null}
+                        <details className="mt-2 text-xs">
+                          <summary className="cursor-pointer text-muted-foreground">
+                            Class-test carry-over
+                          </summary>
+                          <div className="mt-2">
+                            <RecordForm
+                              action={applyClassTestMarks}
+                              submitLabel="Apply class-test marks"
+                              hidden={{
+                                examId: exam.id,
+                                subjectId: examSubject.subjectId,
+                              }}
+                              fields={[
+                                {
+                                  name: "percent",
+                                  label: "Percent of class-test average",
+                                  type: "number",
+                                  min: 1,
+                                  max: 100,
+                                  defaultValue: 100,
+                                },
+                              ]}
+                            />
+                          </div>
+                        </details>
+                      </TD>
+                      <TD>
+                        <div className="flex flex-col items-end gap-2">
+                          <Link
+                            href={`/marks?examId=${exam.id}&subjectId=${examSubject.subjectId}`}
+                            className="text-sm font-medium text-primary hover:underline"
+                          >
+                            Enter marks
+                          </Link>
+                          {canEdit ? (
+                            <>
+                              <RegradeButton
+                                examId={exam.id}
+                                subjectId={examSubject.subjectId}
+                              />
+                              <ConfirmForm
+                                action={deleteExamSubject}
+                                hidden={{ id: examSubject.id }}
+                                confirmText={`Remove ${examSubject.subject.name} and all its marks from this exam?`}
+                                variant="ghost"
+                              >
+                                Remove
+                              </ConfirmForm>
+                            </>
+                          ) : null}
                         </div>
-                      </details>
-                    </TD>
-                    <TD>
-                      <div className="flex items-center justify-end gap-3">
-                        <Link
-                          href={`/marks?examId=${exam.id}&subjectId=${examSubject.subjectId}`}
-                          className="text-sm font-medium text-primary hover:underline"
-                        >
-                          Enter marks
-                        </Link>
-                        <ConfirmForm
-                          action={deleteExamSubject}
-                          hidden={{ id: examSubject.id }}
-                          confirmText={`Remove ${examSubject.subject.name} and all its marks from this exam?`}
-                          variant="ghost"
-                        >
-                          Remove
-                        </ConfirmForm>
-                      </div>
-                    </TD>
-                  </TR>
-                ))
+                      </TD>
+                    </TR>
+                  );
+                })
               )}
             </TBody>
           </Table>
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Add a subject</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {availableSubjects.length === 0 ? (
+      {canEdit ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Add a subject</CardTitle>
             <p className="text-sm text-muted-foreground">
-              All subjects for this class are already in the exam.
+              The subject&apos;s components are copied in. Marks convert to the
+              full mark and pass at the overall pass mark.
             </p>
-          ) : (
-            <RecordForm
-              action={saveExamSubject}
-              submitLabel="Add subject"
-              hidden={{ examId: exam.id }}
-              fields={[
-                {
-                  name: "subjectId",
-                  label: "Subject",
-                  type: "select",
-                  required: true,
-                  options: availableSubjects.map((subject) => ({
-                    value: subject.id,
-                    label: subject.name,
-                  })),
-                },
-                { name: "fullMark", label: "Full mark", type: "number", defaultValue: 100 },
-                { name: "overallPassMark", label: "Overall pass mark", type: "number", defaultValue: 33 },
-                {
-                  name: "passingType",
-                  label: "Passing type",
-                  type: "select",
-                  defaultValue: "OVERALL",
-                  options: [
-                    { value: "OVERALL", label: "Overall total" },
-                    { value: "INDIVIDUAL", label: "Each component" },
-                  ],
-                },
-              ]}
-            />
-          )}
-        </CardContent>
-      </Card>
+          </CardHeader>
+          <CardContent>
+            {availableSubjects.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                All subjects for this class are already in the exam.
+              </p>
+            ) : (
+              <AddExamSubjectForm
+                examId={exam.id}
+                subjects={availableSubjects.map((subject) => ({
+                  id: subject.id,
+                  name: subject.name,
+                  fullMark: round2(
+                    subject.markingOptions.reduce(
+                      (sum, option) =>
+                        sum + money(option.convertTo ?? option.totalMark),
+                      0,
+                    ),
+                  ),
+                  passMark: round2(
+                    subject.markingOptions.reduce(
+                      (sum, option) =>
+                        sum + money(option.convertPass ?? option.passMark),
+                      0,
+                    ),
+                  ),
+                }))}
+              />
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
     </div>
   );
 }

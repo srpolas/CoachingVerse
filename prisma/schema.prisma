@@ -1115,6 +1115,9 @@ model ClassTestExam {
   teacher    Teacher?   @relation(fields: [teacherId], references: [id], onDelete: SetNull)
   teacherIds Json?
   roomNo     String?
+  // "HH:MM", used by the class-test routine and the printed sheets.
+  startTime  String?
+  endTime    String?
   status     Boolean    @default(true)
   deletedAt  DateTime?
   createdAt  DateTime   @default(now())

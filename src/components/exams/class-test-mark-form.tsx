@@ -3,7 +3,7 @@
 import { useActionState, useRef, useState } from "react";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { useActionFormSync } from "@/components/forms/use-action-form-sync";
-import { saveClassTestMarks } from "@/server/actions/exams";
+import { saveClassTestMarks } from "@/server/actions/class-tests";
 import type { FormState } from "@/components/forms/record-form";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -21,10 +21,12 @@ export function ClassTestMarkForm({
   classTestExamId,
   fullMark,
   students,
+  disabled = false,
 }: {
   classTestExamId: string;
   fullMark: number;
   students: StudentRow[];
+  disabled?: boolean;
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(
     saveClassTestMarks,
@@ -106,7 +108,7 @@ export function ClassTestMarkForm({
                     <input
                       inputMode="decimal"
                       value={row?.value ?? ""}
-                      disabled={row?.absent}
+                      disabled={disabled || row?.absent}
                       onChange={(event) => {
                         const value = event.target.value;
                         if (!/^\d*\.?\d*$/.test(value)) return;
@@ -125,6 +127,7 @@ export function ClassTestMarkForm({
                     <input
                       type="checkbox"
                       checked={row?.absent ?? false}
+                      disabled={disabled}
                       onChange={() =>
                         setRows((current) => ({
                           ...current,
@@ -145,7 +148,7 @@ export function ClassTestMarkForm({
       </div>
 
       <div className="flex items-center justify-end">
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending || disabled}>
           {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
           Save class test marks
         </Button>

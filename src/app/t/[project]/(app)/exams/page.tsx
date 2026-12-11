@@ -14,9 +14,10 @@ import {
   Table,
 } from "@/components/ui/table";
 import { ConfirmForm } from "@/components/forms/confirm-form";
+import { Select } from "@/components/ui/input";
 import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
-import { requireTenantSession } from "@/lib/auth/guards";
+import { canUser, requireTenantSession } from "@/lib/auth/guards";
 import { deleteExam } from "@/server/actions/exams";
 import { formatDate } from "@/lib/utils";
 
@@ -27,27 +28,35 @@ export default async function ExamsPage({
   searchParams,
 }: {
   params: Promise<{ project: string }>;
-  searchParams: Promise<{ category?: string }>;
+  searchParams: Promise<{ category?: string; classId?: string }>;
 }) {
   const slug = (await params).project;
-  const { category = "MAIN" } = await searchParams;
+  const { category = "MAIN", classId = "" } = await searchParams;
   const project = await getProjectBySlug(slug);
   if (!project) notFound();
-  await requireTenantSession(project);
+  const session = await requireTenantSession(project);
 
   const isModel = category === "MODEL_TEST";
-  const exams = await prisma.exam.findMany({
-    where: {
-      projectId: project.id,
-      category: isModel ? "MODEL_TEST" : "MAIN",
-      deletedAt: null,
-    },
-    orderBy: [{ startDate: "desc" }, { createdAt: "desc" }],
-    include: {
-      class: { select: { name: true } },
-      _count: { select: { subjects: true, marks: true } },
-    },
-  });
+  const [classes, exams, canEdit] = await Promise.all([
+    prisma.class.findMany({
+      where: { projectId: project.id, deletedAt: null },
+      orderBy: { numericalOrder: "asc" },
+    }),
+    prisma.exam.findMany({
+      where: {
+        projectId: project.id,
+        category: isModel ? "MODEL_TEST" : "MAIN",
+        deletedAt: null,
+        ...(classId ? { classId } : {}),
+      },
+      orderBy: [{ startDate: "desc" }, { createdAt: "desc" }],
+      include: {
+        class: { select: { name: true } },
+        _count: { select: { subjects: true, marks: true } },
+      },
+    }),
+    canUser(session, "Exams", "edit"),
+  ]);
 
   return (
     <div className="space-y-6">
@@ -67,23 +76,44 @@ export default async function ExamsPage({
         }
       />
 
-      <div className="flex items-center gap-2">
-        {[
-          { key: "MAIN", label: "Main exams" },
-          { key: "MODEL_TEST", label: "Model tests" },
-        ].map((tab) => (
-          <Link
-            key={tab.key}
-            href={`/exams?category=${tab.key}`}
-            className={`rounded-full px-3 py-1.5 text-sm font-medium ${
-              (isModel ? "MODEL_TEST" : "MAIN") === tab.key
-                ? "bg-primary text-primary-foreground"
-                : "bg-muted text-muted-foreground hover:bg-muted/70"
-            }`}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          {[
+            { key: "MAIN", label: "Main exams" },
+            { key: "MODEL_TEST", label: "Model tests" },
+          ].map((tab) => (
+            <Link
+              key={tab.key}
+              href={`/exams?category=${tab.key}`}
+              className={`rounded-full px-3 py-1.5 text-sm font-medium ${
+                (isModel ? "MODEL_TEST" : "MAIN") === tab.key
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted text-muted-foreground hover:bg-muted/70"
+              }`}
+            >
+              {tab.label}
+            </Link>
+          ))}
+        </div>
+        <form method="get" className="flex items-center gap-2">
+          <input type="hidden" name="category" value={category} />
+          <Select
+            name="classId"
+            defaultValue={classId}
+            className="w-44"
+            aria-label="Filter by class"
           >
-            {tab.label}
-          </Link>
-        ))}
+            <option value="">All classes</option>
+            {classes.map((cls) => (
+              <option key={cls.id} value={cls.id}>
+                {cls.name}
+              </option>
+            ))}
+          </Select>
+          <Button type="submit" variant="outline" size="sm">
+            Filter
+          </Button>
+        </form>
       </div>
 
       <Table>
@@ -112,11 +142,19 @@ export default async function ExamsPage({
                     {exam.name}
                   </Link>
                   <p className="text-xs text-muted-foreground">{exam.code}</p>
+                  {!exam.isVisible ? (
+                    <Badge tone="warning">Hidden from lists</Badge>
+                  ) : null}
                 </TD>
                 <TD>{exam.class.name}</TD>
                 <TD className="text-muted-foreground">
                   {exam.startDate ? formatDate(exam.startDate) : "—"}
                   {exam.endDate ? ` – ${formatDate(exam.endDate)}` : ""}
+                  {exam.closeDate ? (
+                    <span className="block text-xs">
+                      Entry closes {formatDate(exam.closeDate)}
+                    </span>
+                  ) : null}
                 </TD>
                 <TD>{exam._count.subjects}</TD>
                 <TD>{exam._count.marks}</TD>
@@ -127,6 +165,14 @@ export default async function ExamsPage({
                 </TD>
                 <TD>
                   <div className="flex items-center justify-end gap-3">
+                    {canEdit ? (
+                      <Link
+                        href={`/exams/${exam.id}/edit`}
+                        className="text-sm font-medium text-primary hover:underline"
+                      >
+                        Edit
+                      </Link>
+                    ) : null}
                     <Link
                       href={`/results?examId=${exam.id}`}
                       className="text-sm font-medium text-primary hover:underline"

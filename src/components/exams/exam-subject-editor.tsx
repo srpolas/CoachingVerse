@@ -1,8 +1,7 @@
 "use client";
 
-import { useActionState, useRef } from "react";
-import { AlertCircle, CheckCircle2, Loader2, Pencil } from "lucide-react";
-import { useActionFormSync } from "@/components/forms/use-action-form-sync";
+import { useActionState, useMemo, useState } from "react";
+import { AlertCircle, CheckCircle2, Loader2, Pencil, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { saveExamSubjectSettings } from "@/server/actions/exams";
@@ -16,12 +15,27 @@ export type EditorComponent = {
   passMark: string;
   convertTo: string | null;
   convertPass: string | null;
+  includeClassTest: boolean;
 };
+
+export type AddableComponent = {
+  componentKey: string;
+  label: string;
+  totalMark: string;
+  passMark: string;
+};
+
+const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+
+/** Converted mark of a component, falling back to its raw total. */
+function converted(value: string | null, fallback: string): number {
+  const raw = value == null || value === "" ? Number(fallback) : Number(value);
+  return Number.isFinite(raw) ? raw : 0;
+}
 
 /**
  * Inline editor for one exam subject: full mark, pass rules and the component
- * (mark distribution) rows. Kept as a client form so saving gives feedback
- * without leaving the exam page.
+ * (mark distribution) rows. Saving re-grades the marks already entered.
  */
 export function ExamSubjectEditor({
   examSubject,
@@ -33,16 +47,41 @@ export function ExamSubjectEditor({
     overallPassMark: string;
     passingType: "OVERALL" | "INDIVIDUAL";
     components: EditorComponent[];
+    /** Components the subject defines that this exam left out. */
+    addable: AddableComponent[];
   };
 }) {
   const [state, formAction, pending] = useActionState<FormState, FormData>(
     saveExamSubjectSettings,
     null,
   );
-  // React resets the form after the action finishes; put back the values the
-  // user typed on a rejected save and keep controlled fields in step with state.
-  const formRef = useRef<HTMLFormElement>(null);
-  const rememberValues = useActionFormSync(formRef, state);
+  const [rows, setRows] = useState(examSubject.components);
+  const [removed, setRemoved] = useState<string[]>([]);
+  const [addComponent, setAddComponent] = useState("");
+  const [fullMark, setFullMark] = useState(examSubject.fullMark);
+  const [passMark, setPassMark] = useState(examSubject.overallPassMark);
+
+  const visible = rows.filter(
+    (row) => !removed.includes(row.componentKey),
+  );
+  const sums = useMemo(
+    () =>
+      visible.reduce(
+        (total, row) => ({
+          full: total.full + converted(row.convertTo, row.totalMark),
+          pass: total.pass + converted(row.convertPass, row.passMark),
+        }),
+        { full: 0, pass: 0 },
+      ),
+    [visible],
+  );
+
+  const update = (key: string, patch: Partial<EditorComponent>) =>
+    setRows((current) =>
+      current.map((row) =>
+        row.componentKey === key ? { ...row, ...patch } : row,
+      ),
+    );
 
   return (
     <details className="group rounded-xl border border-border bg-muted/20 p-3">
@@ -50,8 +89,12 @@ export function ExamSubjectEditor({
         <Pencil className="h-4 w-4" /> Edit {examSubject.name}
       </summary>
 
-      <form ref={formRef} onSubmit={rememberValues} action={formAction} className="mt-4 space-y-4">
+      <form action={formAction} className="mt-4 space-y-4">
         <input type="hidden" name="id" value={examSubject.id} />
+        <input type="hidden" name="addComponent" value={addComponent} />
+        {removed.map((key) => (
+          <input key={key} type="hidden" name="remove" value={key} />
+        ))}
         {state?.error ? (
           <p className="flex items-center gap-2 text-sm text-rose-700">
             <AlertCircle className="h-4 w-4" /> {state.error}
@@ -65,27 +108,31 @@ export function ExamSubjectEditor({
 
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="space-y-1 text-xs font-medium">
-            Full mark
+            <span>Full mark</span>
             <Input
               name="fullMark"
               type="number"
               min={1}
-              defaultValue={examSubject.fullMark}
+              step="0.01"
+              value={fullMark}
+              onChange={(event) => setFullMark(event.target.value)}
               required
             />
           </label>
           <label className="space-y-1 text-xs font-medium">
-            Overall pass mark
+            <span>Overall pass mark</span>
             <Input
               name="overallPassMark"
               type="number"
               min={0}
-              defaultValue={examSubject.overallPassMark}
+              step="0.01"
+              value={passMark}
+              onChange={(event) => setPassMark(event.target.value)}
               required
             />
           </label>
           <label className="space-y-1 text-xs font-medium">
-            Passing type
+            <span>Passing type</span>
             <Select name="passingType" defaultValue={examSubject.passingType}>
               <option value="OVERALL">Overall total</option>
               <option value="INDIVIDUAL">Each component</option>
@@ -93,67 +140,127 @@ export function ExamSubjectEditor({
           </label>
         </div>
 
-        {examSubject.components.length === 0 ? (
-          <p className="text-xs text-muted-foreground">
-            No components — the subject is marked with a single total.
-          </p>
-        ) : (
-          <div className="space-y-2">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Mark distribution
             </p>
-            {examSubject.components.map((component) => (
+            <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              Components add up to {round2(sums.full)} marks, pass at{" "}
+              {round2(sums.pass)}.
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setFullMark(String(round2(sums.full)));
+                  setPassMark(String(round2(sums.pass)));
+                }}
+              >
+                Use these sums
+              </Button>
+            </p>
+          </div>
+
+          {visible.length === 0 ? (
+            <p className="text-xs text-rose-700">
+              Keep at least one component, or add one below.
+            </p>
+          ) : (
+            visible.map((component) => (
               <div
-                key={component.id}
-                className="grid gap-2 rounded-lg border border-border bg-background p-2 sm:grid-cols-[1fr_90px_90px_110px]"
+                key={component.componentKey}
+                className="grid gap-2 rounded-lg border border-border bg-background p-2 sm:grid-cols-[1fr_70px_70px_90px_90px_auto_auto]"
               >
                 <label className="space-y-1 text-xs">
                   <span className="font-medium">{component.componentKey}</span>
                   <Input
                     name={`component.${component.componentKey}.label`}
-                    defaultValue={component.label}
+                    value={component.label}
+                    onChange={(event) =>
+                      update(component.componentKey, { label: event.target.value })
+                    }
                   />
                 </label>
-                <label className="space-y-1 text-xs">
-                  <span className="font-medium">Total</span>
-                  <Input
-                    name={`component.${component.componentKey}.totalMark`}
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    defaultValue={component.totalMark}
-                    required
+                {(
+                  [
+                    ["totalMark", "Total", component.totalMark],
+                    ["passMark", "Pass", component.passMark],
+                    ["convertTo", "Converts to", component.convertTo ?? ""],
+                    ["convertPass", "Pass after", component.convertPass ?? ""],
+                  ] as Array<[keyof EditorComponent, string, string]>
+                ).map(([field, caption, value]) => (
+                  <label key={field} className="space-y-1 text-xs">
+                    <span className="font-medium">{caption}</span>
+                    <Input
+                      name={`component.${component.componentKey}.${field}`}
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={value}
+                      onChange={(event) =>
+                        update(component.componentKey, {
+                          [field]: event.target.value,
+                        } as Partial<EditorComponent>)
+                      }
+                      required={field === "totalMark" || field === "passMark"}
+                    />
+                  </label>
+                ))}
+                <label className="flex items-end gap-2 pb-2 text-xs">
+                  <input
+                    type="checkbox"
+                    name={`component.${component.componentKey}.includeClassTest`}
+                    checked={component.includeClassTest}
+                    onChange={(event) =>
+                      update(component.componentKey, {
+                        includeClassTest: event.target.checked,
+                      })
+                    }
+                    className="h-4 w-4"
                   />
+                  Class test feeds it
                 </label>
-                <label className="space-y-1 text-xs">
-                  <span className="font-medium">Pass</span>
-                  <Input
-                    name={`component.${component.componentKey}.passMark`}
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    defaultValue={component.passMark}
-                    required
-                  />
-                </label>
-                <label className="space-y-1 text-xs">
-                  <span className="font-medium">Converts to</span>
-                  <Input
-                    name={`component.${component.componentKey}.convertTo`}
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    defaultValue={component.convertTo ?? ""}
-                  />
-                </label>
+                <div className="flex items-end pb-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    title="Leave this component out of the exam"
+                    onClick={() =>
+                      setRemoved((current) => [...current, component.componentKey])
+                    }
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                </div>
               </div>
-            ))}
-          </div>
-        )}
+            ))
+          )}
+
+          {examSubject.addable.length > 0 ? (
+            <label className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-medium">Add a component</span>
+              <Select
+                className="w-56"
+                value={addComponent}
+                onChange={(event) => setAddComponent(event.target.value)}
+              >
+                <option value="">None</option>
+                {examSubject.addable.map((component) => (
+                  <option key={component.componentKey} value={component.componentKey}>
+                    {component.label} ({component.componentKey}, out of{" "}
+                    {component.totalMark})
+                  </option>
+                ))}
+              </Select>
+            </label>
+          ) : null}
+        </div>
 
         <Button type="submit" size="sm" disabled={pending}>
           {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-          Save subject settings
+          Save and re-grade
         </Button>
       </form>
     </details>

@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/layout";
 import { RecordForm } from "@/components/forms/record-form";
+import { examFormFields } from "@/lib/exam-forms";
 import { saveExam } from "@/server/actions/exams";
 import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
@@ -34,29 +35,9 @@ export default async function NewExamPage({
         action={saveExam}
         cancelHref={`/exams?category=${category}`}
         submitLabel="Create exam"
-        fields={[
-          { name: "name", label: "Exam name", required: true, placeholder: "Half-Yearly Examination 2026" },
-          { name: "code", label: "Exam code", placeholder: "Auto-generated if blank" },
-          {
-            name: "classId",
-            label: "Class",
-            type: "select",
-            required: true,
-            options: classes.map((cls) => ({ value: cls.id, label: cls.name })),
-          },
-          {
-            name: "category",
-            label: "Category",
-            type: "select",
-            defaultValue: category === "MODEL_TEST" ? "MODEL_TEST" : "MAIN",
-            options: [
-              { value: "MAIN", label: "Main exam" },
-              { value: "MODEL_TEST", label: "Model test" },
-            ],
-          },
-          { name: "startDate", label: "Start date", type: "date" },
-          { name: "endDate", label: "End date", type: "date" },
-        ]}
+        fields={examFormFields(classes, {
+          category: category === "MODEL_TEST" ? "MODEL_TEST" : "MAIN",
+        })}
       />
     </div>
   );
