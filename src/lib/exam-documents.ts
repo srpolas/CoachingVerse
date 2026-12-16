@@ -2,6 +2,7 @@ import "server-only";
 import { headers } from "next/headers";
 import type { Gender, Religion } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { currentClassScope, isClassAllowed } from "@/lib/class-scope";
 import { getTenantSettings, settingBool, settingText } from "@/lib/tenant-settings";
 import {
   componentLabel,
@@ -40,6 +41,8 @@ export async function loadExamDocuments(
     include: { class: { select: { name: true } } },
   });
   if (!exam) return null;
+  const scope = await currentClassScope(projectId);
+  if (!isClassAllowed(scope, exam.classId)) return null;
 
   const [subjects, classStudents, routines, enrolled] = await Promise.all([
     prisma.examSubject.findMany({
@@ -145,6 +148,9 @@ export async function loadClassSheetStudents(
   projectId: string,
   classId: string,
 ): Promise<ClassSheetStudent[]> {
+  const scope = await currentClassScope(projectId);
+  if (!isClassAllowed(scope, classId)) return [];
+
   const [students, assignments, everySubject] = await Promise.all([
     prisma.student.findMany({
       where: { projectId, classId, status: "ACTIVE", deletedAt: null },

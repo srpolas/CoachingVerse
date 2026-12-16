@@ -105,6 +105,8 @@ export type ExamResults = {
     /** Heading printed on transcripts; the exam name when none was set. */
     sheetName: string;
     code: string;
+    /** The class the exam belongs to; set by getExamResults. */
+    classId?: string;
     className: string;
     category: string;
     mainResultPublished: boolean;
@@ -517,6 +519,7 @@ export async function getExamResults(
       name: exam.name,
       sheetName: exam.resultSheetName || exam.name,
       code: exam.code,
+      classId: exam.classId,
       className: exam.class.name,
       category: exam.category,
       mainResultPublished: exam.mainResultPublished,

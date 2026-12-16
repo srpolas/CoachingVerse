@@ -340,8 +340,10 @@ export async function deleteUser(
     revalidatePath(`/t/${session.projectSlug}/users`);
     return { success: `User ${user.email} deleted.` };
   } catch (error) {
+    const foreignKey =
+      error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003";
     return {
-      error: errorMessage(error).includes("foreign key")
+      error: foreignKey
         ? "This user has records that point to the account. Disable it instead."
         : errorMessage(error),
     };

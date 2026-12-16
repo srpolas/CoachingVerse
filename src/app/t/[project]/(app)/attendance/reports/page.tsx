@@ -15,6 +15,7 @@ import {
   Table,
 } from "@/components/ui/table";
 import { prisma } from "@/lib/db";
+import { userClassScope } from "@/lib/class-scope";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
 import {
@@ -80,11 +81,16 @@ export default async function AttendanceReportsPage({
 
   const project = await getProjectBySlug(slug);
   if (!project) notFound();
-  await requireTenantSession(project);
+  const session = await requireTenantSession(project);
+  const classScope = await userClassScope(session);
 
   const [classes, settings] = await Promise.all([
     prisma.class.findMany({
-      where: { projectId: project.id, deletedAt: null },
+      where: {
+        projectId: project.id,
+        deletedAt: null,
+        ...(classScope ? { id: { in: classScope } } : {}),
+      },
       orderBy: { numericalOrder: "asc" },
     }),
     prisma.projectSetting.findUnique({ where: { projectId: project.id } }),

@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/ui/layout";
 import { AttendanceGrid } from "@/components/attendance/attendance-grid";
 import { AttendanceTabs } from "@/components/attendance/attendance-tabs";
 import { prisma } from "@/lib/db";
+import { userClassScope } from "@/lib/class-scope";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
 import { classTestStudents } from "@/lib/class-tests";
@@ -40,23 +41,29 @@ export default async function SubjectAttendancePage({
   } = await searchParams;
   const project = await getProjectBySlug(slug);
   if (!project) notFound();
-  await requireTenantSession(project);
+  const session = await requireTenantSession(project);
+  const classScope = await userClassScope(session);
 
   const classes = await prisma.class.findMany({
-    where: { projectId: project.id, deletedAt: null },
+    where: {
+      projectId: project.id,
+      deletedAt: null,
+      ...(classScope ? { id: { in: classScope } } : {}),
+    },
     orderBy: { numericalOrder: "asc" },
     select: { id: true, name: true },
   });
-  const sections = classId
+  const selectedClass = classes.find((cls) => cls.id === classId);
+  const sections = selectedClass
     ? await prisma.house.findMany({
-        where: { projectId: project.id, classId, deletedAt: null },
+        where: { projectId: project.id, classId: selectedClass.id, deletedAt: null },
         orderBy: { order: "asc" },
         select: { id: true, name: true },
       })
     : [];
-  const subjects = classId
+  const subjects = selectedClass
     ? await prisma.subject.findMany({
-        where: { projectId: project.id, classId, deletedAt: null, status: true },
+        where: { projectId: project.id, classId: selectedClass.id, deletedAt: null, status: true },
         orderBy: [{ numericalOrder: "asc" }, { name: "asc" }],
         select: { id: true, name: true },
       })
@@ -66,20 +73,20 @@ export default async function SubjectAttendancePage({
   const day = parseCalendarDate(date) ?? parseCalendarDate(calendarDateInput());
 
   const roster =
-    classId && subject && day
+    selectedClass && subject && day
       ? await classTestStudents(project.id, {
-          classId,
+          classId: selectedClass.id,
           houseId: houseId || null,
           group: group ? (group as "SCIENCE" | "HUMANITIES" | "BUSINESS_STUDIES") : null,
           subjectId: subject.id,
         })
       : [];
   const existing =
-    classId && subject && day
+    selectedClass && subject && day
       ? await prisma.attendance.findMany({
           where: {
             projectId: project.id,
-            classId,
+            classId: selectedClass.id,
             subjectId: subject.id,
             date: day,
             period: Number(period) || null,

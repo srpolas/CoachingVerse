@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import type { GroupType } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { currentClassScope, isClassAllowed } from "@/lib/class-scope";
 import { getExamResults, filterExamResults, type ExamResults, type StudentResultRow } from "@/lib/results";
 import { qrDataUrl } from "@/lib/qr";
 
@@ -8,19 +9,20 @@ export type ReportOption = { id: string; label: string; classId?: string };
 
 /** Class, exam, section and group choices of one institution for the report filters. */
 export async function reportOptions(projectId: string) {
+  const scope = await currentClassScope(projectId);
   const [classes, exams, sections] = await Promise.all([
     prisma.class.findMany({
-      where: { projectId, deletedAt: null },
+      where: { projectId, deletedAt: null, ...(scope ? { id: { in: scope } } : {}) },
       orderBy: { numericalOrder: "asc" },
       select: { id: true, name: true },
     }),
     prisma.exam.findMany({
-      where: { projectId, deletedAt: null },
+      where: { projectId, deletedAt: null, ...(scope ? { classId: { in: scope } } : {}) },
       orderBy: [{ startDate: "desc" }, { createdAt: "desc" }],
       select: { id: true, name: true, classId: true, category: true },
     }),
     prisma.house.findMany({
-      where: { projectId, deletedAt: null },
+      where: { projectId, deletedAt: null, ...(scope ? { classId: { in: scope } } : {}) },
       orderBy: { order: "asc" },
       select: { id: true, name: true, classId: true },
     }),
@@ -69,6 +71,8 @@ export async function loadReport(
   if (!examId) return null;
   const results = await getExamResults(projectId, examId);
   if (!results) notFound();
+  const scope = await currentClassScope(projectId);
+  if (!isClassAllowed(scope, results.exam.classId)) notFound();
   return filterExamResults(results, {
     houseId: query.houseId || null,
     group: (query.group || null) as GroupType | null,

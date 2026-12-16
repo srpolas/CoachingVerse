@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
+import { classScopeProblem, userClassScope } from "@/lib/class-scope";
 import { deliverMessage } from "@/lib/messaging/provider";
 import {
   auditTenant,
@@ -30,6 +31,8 @@ export async function saveDigitalAttendance(
     const date = dateOnly(formData, "date");
     const raw = text(formData, "rows");
     if (!classId || !date) return { error: "Class and date are required." };
+    const denied = await classScopeProblem(session, classId);
+    if (denied) return { error: denied };
 
     let rows: StudentRow[];
     try {
@@ -174,6 +177,11 @@ export async function syncMachineAttendance(
     const date = dateOnly(formData, "date");
     const classId = optionalText(formData, "classId");
     if (!date) return { error: "Choose a date." };
+    if (classId) {
+      const denied = await classScopeProblem(session, classId);
+      if (denied) return { error: denied };
+    }
+    const scope = classId ? null : await userClassScope(session);
 
     const setting = await prisma.projectSetting.findUnique({
       where: { projectId: session.projectId },
@@ -218,7 +226,7 @@ export async function syncMachineAttendance(
         projectId: session.projectId,
         code: { in: codes },
         deletedAt: null,
-        ...(classId ? { classId } : {}),
+        ...(classId ? { classId } : scope ? { classId: { in: scope } } : {}),
       },
       select: { id: true, code: true, houseId: true, classId: true },
     });
@@ -383,6 +391,8 @@ export async function saveTimeSchedule(
     const classId = text(formData, "classId");
     const houseId = optionalText(formData, "houseId");
     if (!classId) return { error: "Select a class." };
+    const denied = await classScopeProblem(session, classId);
+    if (denied) return { error: denied };
     const cls = await prisma.class.findFirst({
       where: { id: classId, projectId: session.projectId, deletedAt: null },
       select: { id: true },
@@ -447,9 +457,11 @@ export async function deleteTimeSchedule(
     const id = text(formData, "id");
     const schedule = await prisma.timeSchedule.findFirst({
       where: { id, projectId: session.projectId },
-      select: { id: true },
+      select: { id: true, classId: true },
     });
     if (!schedule) return { error: "Timing not found." };
+    const denied = await classScopeProblem(session, schedule.classId);
+    if (denied) return { error: denied };
     await prisma.timeSchedule.delete({ where: { id } });
     await auditTenant(session, "DELETE", "TimeSchedule", id);
     revalidatePath(`/t/${session.projectSlug}/attendance/schedules`);
@@ -478,6 +490,8 @@ export async function saveSubjectAttendance(
     if (!classId || !subjectId || !date) {
       return { error: "Class, subject and date are required." };
     }
+    const denied = await classScopeProblem(session, classId);
+    if (denied) return { error: denied };
     const subject = await prisma.subject.findFirst({
       where: {
         id: subjectId,
@@ -572,6 +586,11 @@ export async function sendAbsentSms(
     const date = dateOnly(formData, "date");
     const classId = optionalText(formData, "classId");
     if (!date) return { error: "Choose a date." };
+    if (classId) {
+      const denied = await classScopeProblem(session, classId);
+      if (denied) return { error: denied };
+    }
+    const scope = classId ? null : await userClassScope(session);
 
     const setting = await prisma.projectSetting.findUnique({
       where: { projectId: session.projectId },
@@ -593,7 +612,7 @@ export async function sendAbsentSms(
         status: "ABSENT",
         student: {
           deletedAt: null,
-          ...(classId ? { classId } : {}),
+          ...(classId ? { classId } : scope ? { classId: { in: scope } } : {}),
         },
       },
       select: {

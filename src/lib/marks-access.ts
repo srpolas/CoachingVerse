@@ -1,21 +1,33 @@
 import "server-only";
 import { prisma } from "@/lib/db";
+import { parseClassScope } from "@/lib/class-scope";
 import type { TenantSession } from "@/lib/auth/session";
 
 /**
- * Teachers may only touch marks for subjects assigned to them. Every other
- * role relies on the module permission alone. Returns the reason entry is
- * not allowed, or null when it is.
+ * Teachers may only touch marks for subjects assigned to them, and an account
+ * with a class scope only for subjects of its classes. Every other role
+ * relies on the module permission alone. Returns the reason entry is not
+ * allowed, or null when it is.
  */
 export async function assertTeacherOwnsSubject(
   session: TenantSession,
   subjectId: string,
 ): Promise<string | null> {
-  if (session.role !== "TEACHER") return null;
   const user = await prisma.user.findFirst({
     where: { id: session.sub, projectId: session.projectId },
-    select: { teacherId: true },
+    select: { teacherId: true, allowedClassIds: true },
   });
+  const scope = parseClassScope(user?.allowedClassIds);
+  if (scope) {
+    const subject = await prisma.subject.findFirst({
+      where: { id: subjectId, projectId: session.projectId },
+      select: { classId: true },
+    });
+    if (!subject || !scope.includes(subject.classId)) {
+      return "This class is outside the classes allowed for your account.";
+    }
+  }
+  if (session.role !== "TEACHER") return null;
   if (!user?.teacherId) {
     return "No teacher profile is linked to your account.";
   }

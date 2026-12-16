@@ -14,6 +14,7 @@ import { RecordForm } from "@/components/forms/record-form";
 import { ConfirmForm } from "@/components/forms/confirm-form";
 import { AttendanceTabs } from "@/components/attendance/attendance-tabs";
 import { prisma } from "@/lib/db";
+import { userClassScope } from "@/lib/class-scope";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
 import { deleteTimeSchedule, saveTimeSchedule } from "@/server/actions/attendance";
@@ -31,21 +32,33 @@ export default async function AttendanceSchedulesPage({
   const { classId = "", id = "" } = await searchParams;
   const project = await getProjectBySlug(slug);
   if (!project) notFound();
-  await requireTenantSession(project);
+  const session = await requireTenantSession(project);
+  const classScope = await userClassScope(session);
+  const allowedClassId =
+    classId && (!classScope || classScope.includes(classId)) ? classId : "";
+  const scopedClass = allowedClassId
+    ? { classId: allowedClassId }
+    : classScope
+      ? { classId: { in: classScope } }
+      : {};
 
   const [classes, sections, schedules] = await Promise.all([
     prisma.class.findMany({
-      where: { projectId: project.id, deletedAt: null },
+      where: {
+        projectId: project.id,
+        deletedAt: null,
+        ...(classScope ? { id: { in: classScope } } : {}),
+      },
       orderBy: { numericalOrder: "asc" },
       select: { id: true, name: true },
     }),
     prisma.house.findMany({
-      where: { projectId: project.id, deletedAt: null, ...(classId ? { classId } : {}) },
+      where: { projectId: project.id, deletedAt: null, ...scopedClass },
       orderBy: { order: "asc" },
       select: { id: true, name: true, classId: true },
     }),
     prisma.timeSchedule.findMany({
-      where: { projectId: project.id, ...(classId ? { classId } : {}) },
+      where: { projectId: project.id, ...scopedClass },
       include: { class: { select: { name: true } }, house: { select: { name: true } } },
       orderBy: [{ class: { numericalOrder: "asc" } }, { houseId: "asc" }],
     }),

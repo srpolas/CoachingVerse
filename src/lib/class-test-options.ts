@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/db";
+import { currentClassScope } from "@/lib/class-scope";
 import { testSuffix } from "@/lib/class-test-reports";
 
 export type ClassTestOptions = {
@@ -13,24 +14,35 @@ export type ClassTestOptions = {
 
 /** The choices the class-test pages filter by. */
 export async function classTestOptions(projectId: string): Promise<ClassTestOptions> {
+  const scope = await currentClassScope(projectId);
   const [classes, exams, sections, tests] = await Promise.all([
     prisma.class.findMany({
-      where: { projectId, deletedAt: null },
+      where: { projectId, deletedAt: null, ...(scope ? { id: { in: scope } } : {}) },
       orderBy: { numericalOrder: "asc" },
       select: { id: true, name: true },
     }),
     prisma.exam.findMany({
-      where: { projectId, deletedAt: null, isCombined: false },
+      where: {
+        projectId,
+        deletedAt: null,
+        isCombined: false,
+        ...(scope ? { classId: { in: scope } } : {}),
+      },
       orderBy: [{ startDate: "desc" }, { createdAt: "desc" }],
       select: { id: true, name: true, resultSheetName: true, classId: true },
     }),
     prisma.house.findMany({
-      where: { projectId, deletedAt: null },
+      where: { projectId, deletedAt: null, ...(scope ? { classId: { in: scope } } : {}) },
       orderBy: { order: "asc" },
       select: { id: true, name: true, classId: true },
     }),
     prisma.classTestExam.findMany({
-      where: { projectId, deletedAt: null, mainExamId: { not: null } },
+      where: {
+        projectId,
+        deletedAt: null,
+        mainExamId: { not: null },
+        ...(scope ? { classId: { in: scope } } : {}),
+      },
       select: {
         testName: true,
         classId: true,

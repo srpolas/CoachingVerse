@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/layout";
 import { RecordForm } from "@/components/forms/record-form";
+import { ClassScopeChoices } from "@/components/users/class-scope-choices";
+import { parseClassScope } from "@/lib/class-scope";
 import { saveUser } from "@/server/actions/users";
 import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
@@ -26,7 +28,7 @@ export default async function EditUserPage({
   if (!project) notFound();
   await requireTenantSession(project);
 
-  const [user, teachers, students] = await Promise.all([
+  const [user, teachers, students, classes] = await Promise.all([
     prisma.user.findFirst({ where: { id, projectId: project.id } }),
     prisma.teacher.findMany({
       where: { projectId: project.id, deletedAt: null },
@@ -37,8 +39,14 @@ export default async function EditUserPage({
       orderBy: { name: "asc" },
       take: 200,
     }),
+    prisma.class.findMany({
+      where: { projectId: project.id, deletedAt: null },
+      orderBy: { numericalOrder: "asc" },
+      select: { id: true, name: true },
+    }),
   ]);
   if (!user) notFound();
+  const scopedClassIds = parseClassScope(user.allowedClassIds) ?? [];
 
   return (
     <div className="space-y-6">
@@ -93,6 +101,7 @@ export default async function EditUserPage({
           },
           { name: "status", label: "Active", type: "checkbox", defaultValue: user.status },
         ]}
+        footer={<ClassScopeChoices classes={classes} selected={scopedClassIds} />}
       />
     </div>
   );

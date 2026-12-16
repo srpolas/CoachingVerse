@@ -14,6 +14,7 @@ import {
   Table,
 } from "@/components/ui/table";
 import { ConfirmForm } from "@/components/forms/confirm-form";
+import { RecordForm } from "@/components/forms/record-form";
 import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
@@ -88,7 +89,7 @@ export default async function UsersPage({
         </THead>
         <TBody>
           {users.length === 0 ? (
-            <EmptyRow colSpan={5} message="No users yet." />
+            <EmptyRow colSpan={6} message="No users yet." />
           ) : (
             users.map((user) => (
               <TR key={user.id}>

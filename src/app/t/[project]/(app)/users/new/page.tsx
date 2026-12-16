@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/layout";
 import { RecordForm } from "@/components/forms/record-form";
+import { ClassScopeChoices } from "@/components/users/class-scope-choices";
 import { saveUser } from "@/server/actions/users";
 import { prisma } from "@/lib/db";
 import { getProjectBySlug } from "@/lib/tenant";
@@ -26,7 +27,7 @@ export default async function NewUserPage({
   if (!project) notFound();
   await requireTenantSession(project);
 
-  const [teachers, students] = await Promise.all([
+  const [teachers, students, classes] = await Promise.all([
     prisma.teacher.findMany({
       where: { projectId: project.id, deletedAt: null },
       orderBy: { name: "asc" },
@@ -35,6 +36,11 @@ export default async function NewUserPage({
       where: { projectId: project.id, deletedAt: null },
       orderBy: { name: "asc" },
       take: 200,
+    }),
+    prisma.class.findMany({
+      where: { projectId: project.id, deletedAt: null },
+      orderBy: { numericalOrder: "asc" },
+      select: { id: true, name: true },
     }),
   ]);
 
@@ -82,6 +88,7 @@ export default async function NewUserPage({
           },
           { name: "status", label: "Active", type: "checkbox", defaultValue: true },
         ]}
+        footer={<ClassScopeChoices classes={classes} />}
       />
     </div>
   );

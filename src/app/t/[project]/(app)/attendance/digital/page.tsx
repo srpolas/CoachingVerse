@@ -7,6 +7,7 @@ import { AttendanceGrid } from "@/components/attendance/attendance-grid";
 import { Card } from "@/components/ui/card";
 import { RecordForm } from "@/components/forms/record-form";
 import { prisma } from "@/lib/db";
+import { userClassScope } from "@/lib/class-scope";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
 import { sendAbsentSms, syncMachineAttendance } from "@/server/actions/attendance";
@@ -30,10 +31,15 @@ export default async function DigitalAttendancePage({
   const { classId = "", houseId = "", date = todayValue() } = await searchParams;
   const project = await getProjectBySlug(slug);
   if (!project) notFound();
-  await requireTenantSession(project);
+  const session = await requireTenantSession(project);
+  const classScope = await userClassScope(session);
 
   const classes = await prisma.class.findMany({
-    where: { projectId: project.id, deletedAt: null },
+    where: {
+      projectId: project.id,
+      deletedAt: null,
+      ...(classScope ? { id: { in: classScope } } : {}),
+    },
     orderBy: { numericalOrder: "asc" },
     include: {
       houses: {

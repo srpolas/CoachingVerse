@@ -15,6 +15,7 @@ import {
   Table,
 } from "@/components/ui/table";
 import { prisma } from "@/lib/db";
+import { userClassScope } from "@/lib/class-scope";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
 
@@ -31,27 +32,32 @@ export default async function GeneralReportsPage({
   const { classId = "", houseId = "", status = "ACTIVE" } = await searchParams;
   const project = await getProjectBySlug(slug);
   if (!project) notFound();
-  await requireTenantSession(project);
+  const session = await requireTenantSession(project);
+  const classScope = await userClassScope(session);
 
   const classes = await prisma.class.findMany({
-    where: { projectId: project.id, deletedAt: null },
+    where: {
+      projectId: project.id,
+      deletedAt: null,
+      ...(classScope ? { id: { in: classScope } } : {}),
+    },
     orderBy: { numericalOrder: "asc" },
     select: { id: true, name: true },
   });
-  const sections = classId
+  const selectedClass = classes.find((cls) => cls.id === classId);
+  const sections = selectedClass
     ? await prisma.house.findMany({
-        where: { projectId: project.id, classId, deletedAt: null },
+        where: { projectId: project.id, classId: selectedClass.id, deletedAt: null },
         orderBy: { order: "asc" },
         select: { id: true, name: true },
       })
     : [];
-  const selectedClass = classes.find((cls) => cls.id === classId);
 
   const students = selectedClass
     ? await prisma.student.findMany({
         where: {
           projectId: project.id,
-          classId,
+          classId: selectedClass.id,
           deletedAt: null,
           ...(houseId ? { houseId } : {}),
           ...(status && status !== "ALL" ? { status: status as never } : {}),

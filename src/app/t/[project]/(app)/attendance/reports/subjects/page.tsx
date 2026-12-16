@@ -6,6 +6,7 @@ import { PrintButton } from "@/components/print-button";
 import { PageSetup } from "@/components/print/page-setup";
 import { AttendanceTabs } from "@/components/attendance/attendance-tabs";
 import { prisma } from "@/lib/db";
+import { userClassScope } from "@/lib/class-scope";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
 import { addDays, calendarDate, parseCalendarDate } from "@/lib/utils";
@@ -32,28 +33,33 @@ export default async function SubjectAttendanceReportPage({
     await searchParams;
   const project = await getProjectBySlug(slug);
   if (!project) notFound();
-  await requireTenantSession(project);
+  const session = await requireTenantSession(project);
+  const classScope = await userClassScope(session);
 
   const today = calendarDate();
   const dayFrom = parseCalendarDate(from) ?? new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1));
   const dayTo = addDays(parseCalendarDate(to) ?? today, 1);
 
   const classes = await prisma.class.findMany({
-    where: { projectId: project.id, deletedAt: null },
+    where: {
+      projectId: project.id,
+      deletedAt: null,
+      ...(classScope ? { id: { in: classScope } } : {}),
+    },
     orderBy: { numericalOrder: "asc" },
     select: { id: true, name: true },
   });
-  const subjects = classId
+  const selectedClass = classes.find((cls) => cls.id === classId);
+  const subjects = selectedClass
     ? await prisma.subject.findMany({
-        where: { projectId: project.id, classId, deletedAt: null, status: true },
+        where: { projectId: project.id, classId: selectedClass.id, deletedAt: null, status: true },
         orderBy: [{ numericalOrder: "asc" }, { name: "asc" }],
         select: { id: true, name: true },
       })
     : [];
-  const selectedClass = classes.find((cls) => cls.id === classId);
-  const sections = classId
+  const sections = selectedClass
     ? await prisma.house.findMany({
-        where: { projectId: project.id, classId, deletedAt: null },
+        where: { projectId: project.id, classId: selectedClass.id, deletedAt: null },
         orderBy: { order: "asc" },
         select: { id: true, name: true },
       })
@@ -65,7 +71,7 @@ export default async function SubjectAttendanceReportPage({
           prisma.student.findMany({
             where: {
               projectId: project.id,
-              classId,
+              classId: selectedClass.id,
               status: "ACTIVE",
               deletedAt: null,
               ...(houseId ? { houseId } : {}),
@@ -76,7 +82,7 @@ export default async function SubjectAttendanceReportPage({
           prisma.attendance.findMany({
             where: {
               projectId: project.id,
-              classId,
+              classId: selectedClass.id,
               subjectId: subjectId ? subjectId : { not: null },
               date: { gte: dayFrom, lt: dayTo },
             },

@@ -1,6 +1,7 @@
 import "server-only";
 import type { GroupType } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { currentClassScope, isClassAllowed } from "@/lib/class-scope";
 import type { SheetStudent } from "@/lib/exam-sheets";
 import {
   testSuffix,
@@ -45,6 +46,9 @@ export async function loadClassTests(
   projectId: string,
   filter: ClassTestFilter,
 ): Promise<ClassTestData | null> {
+  const scope = await currentClassScope(projectId);
+  if (!isClassAllowed(scope, filter.classId)) return null;
+
   const exam = await prisma.exam.findFirst({
     where: {
       id: filter.mainExamId,

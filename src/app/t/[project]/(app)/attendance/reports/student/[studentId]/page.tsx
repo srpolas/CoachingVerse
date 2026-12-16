@@ -7,6 +7,7 @@ import { PrintButton } from "@/components/print-button";
 import { PageSetup } from "@/components/print/page-setup";
 import { AttendanceTabs } from "@/components/attendance/attendance-tabs";
 import { prisma } from "@/lib/db";
+import { userClassScope } from "@/lib/class-scope";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
 import { addDays, calendarDate, formatDate, parseCalendarDate } from "@/lib/utils";
@@ -24,10 +25,16 @@ export default async function StudentAttendanceDetailPage({
   const { from = "", to = "" } = await searchParams;
   const project = await getProjectBySlug(slug);
   if (!project) notFound();
-  await requireTenantSession(project);
+  const session = await requireTenantSession(project);
+  const classScope = await userClassScope(session);
 
   const student = await prisma.student.findFirst({
-    where: { id: studentId, projectId: project.id, deletedAt: null },
+    where: {
+      id: studentId,
+      projectId: project.id,
+      deletedAt: null,
+      ...(classScope ? { classId: { in: classScope } } : {}),
+    },
     select: {
       id: true,
       name: true,

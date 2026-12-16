@@ -5,6 +5,7 @@ import { Select } from "@/components/ui/input";
 import { MarkEntryForm } from "@/components/exams/mark-entry-form";
 import { RegradeButton } from "@/components/exams/regrade-button";
 import { prisma } from "@/lib/db";
+import { userClassScope } from "@/lib/class-scope";
 import { entryClosedReason } from "@/lib/exam-entry";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
@@ -25,9 +26,12 @@ export default async function MarksPage({
   if (!project) notFound();
   const session = await requireTenantSession(project);
 
-  // Teachers only see exams and subjects they teach.
+  const classScope = await userClassScope(session);
+
+  // Teachers only see exams and subjects they teach; a class scope on the
+  // account narrows the classes either way.
   let allowedSubjectIds: string[] | null = null;
-  let allowedClassIds: string[] | null = null;
+  let allowedClassIds: string[] | null = classScope;
   if (session.role === "TEACHER") {
     const user = await prisma.user.findFirst({
       where: { id: session.sub, projectId: project.id },
@@ -40,7 +44,10 @@ export default async function MarksPage({
         })
       : [];
     allowedSubjectIds = assignments.map((row) => row.subjectId);
-    allowedClassIds = [...new Set(assignments.map((row) => row.subject.classId))];
+    const taughtClasses = [...new Set(assignments.map((row) => row.subject.classId))];
+    allowedClassIds = classScope
+      ? taughtClasses.filter((id) => classScope.includes(id))
+      : taughtClasses;
   }
 
   const exams = await prisma.exam.findMany({

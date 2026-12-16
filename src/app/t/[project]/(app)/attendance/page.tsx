@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/ui/layout";
 import { AttendanceTabs } from "@/components/attendance/attendance-tabs";
 import { Card, CardContent } from "@/components/ui/card";
 import { prisma } from "@/lib/db";
+import { userClassScope } from "@/lib/class-scope";
 import { getProjectBySlug } from "@/lib/tenant";
 import { requireTenantSession } from "@/lib/auth/guards";
 import { notFound } from "next/navigation";
@@ -19,14 +20,19 @@ export default async function AttendanceHomePage({
   const slug = (await params).project;
   const project = await getProjectBySlug(slug);
   if (!project) notFound();
-  await requireTenantSession(project);
+  const session = await requireTenantSession(project);
+  const classScope = await userClassScope(session);
 
   const today = calendarDate();
   const [studentStatuses, teacherStatuses, staffStatuses, classes] =
     await Promise.all([
       prisma.attendance.groupBy({
         by: ["status"],
-        where: { projectId: project.id, date: today },
+        where: {
+          projectId: project.id,
+          date: today,
+          ...(classScope ? { classId: { in: classScope } } : {}),
+        },
         _count: true,
       }),
       prisma.teacherAttendance.groupBy({
@@ -40,7 +46,11 @@ export default async function AttendanceHomePage({
         _count: true,
       }),
       prisma.class.findMany({
-        where: { projectId: project.id, deletedAt: null },
+        where: {
+          projectId: project.id,
+          deletedAt: null,
+          ...(classScope ? { id: { in: classScope } } : {}),
+        },
         orderBy: { numericalOrder: "asc" },
       }),
     ]);
