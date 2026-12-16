@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
+import { Prisma } from "@prisma/client";
 import { hashPassword, passwordProblem } from "@/lib/passwords";
 import { permissionRows } from "@/lib/permissions";
 import { backfillPortalAccounts } from "@/lib/accounts";
@@ -42,6 +43,7 @@ export async function saveUser(
     const status = bool(formData, "status");
     const teacherId = optionalText(formData, "teacherId");
     const studentId = optionalText(formData, "studentId");
+    const classIds = [...new Set(formData.getAll("classIds").map(String).filter(Boolean))];
 
     if (!name) return { error: "Name is required." };
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
@@ -65,6 +67,18 @@ export async function saveUser(
       });
       if (!student) return { error: "Select a student of this institution." };
     }
+    // An optional class scope: the account only sees these classes where the
+    // screens filter by class (marks, attendance sheets, reports).
+    if (classIds.length > 0) {
+      const found = await prisma.class.count({
+        where: { projectId: session.projectId, deletedAt: null, id: { in: classIds } },
+      });
+      if (found !== classIds.length) {
+        return { error: "Choose classes of this institution." };
+      }
+    }
+    const allowedClassIds =
+      classIds.length > 0 ? (classIds as unknown as Prisma.InputJsonValue) : Prisma.DbNull;
 
     if (id) {
       await requireActionPermission(session, "UserManagement", "edit");
@@ -78,6 +92,7 @@ export async function saveUser(
         status,
         teacherId,
         studentId,
+        allowedClassIds,
       };
       if (password) {
         const problem = passwordProblem(password);
@@ -98,6 +113,7 @@ export async function saveUser(
           status,
           teacherId,
           studentId,
+          allowedClassIds,
           passwordHash: await hashPassword(password),
         },
       });
@@ -233,5 +249,101 @@ export async function backfillPortalAccountsAction(
     };
   } catch (error) {
     return { error: errorMessage(error) };
+  }
+}
+
+/** Letters and digits, with at least one of each and enough length. */
+function temporaryPassword(): string {
+  const alphabet = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let body = "";
+  for (let index = 0; index < 10; index += 1) {
+    body += alphabet[Math.floor(Math.random() * alphabet.length)];
+  }
+  return `${body}A7`;
+}
+
+/**
+ * Gives a user a new password. One may be typed in; otherwise a temporary one
+ * is made and shown once, to be handed over and changed at the first login.
+ */
+export async function resetUserPassword(
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  try {
+    const session = await requireActionSession();
+    await requireActionPermission(session, "UserManagement", "edit");
+    const id = text(formData, "id");
+    const typed = String(formData.get("password") ?? "");
+    if (!(await tenantOwns(prisma.user, id, session.projectId))) {
+      return { error: "User not found." };
+    }
+    const password = typed || temporaryPassword();
+    const problem = passwordProblem(password);
+    if (problem) return { error: problem };
+    const user = await prisma.user.update({
+      where: { id },
+      data: { passwordHash: await hashPassword(password) },
+      select: { email: true },
+    });
+    await auditTenant(session, "RESET_PASSWORD", "User", id, {
+      typed: Boolean(typed),
+    });
+    revalidatePath(`/t/${session.projectSlug}/users`);
+    return {
+      success: `New password for ${user.email}: ${password}${typed ? "" : " (shown once — hand it over safely)"}.`,
+    };
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+}
+
+/**
+ * Deletes a user account. The account signed in and the last administrator of
+ * the institution cannot be removed; a user with records keeps those, so a
+ * failed delete asks for a disable instead.
+ */
+export async function deleteUser(
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  try {
+    const session = await requireActionSession();
+    await requireActionPermission(session, "UserManagement", "delete");
+    const id = text(formData, "id");
+    if (id === session.sub) {
+      return { error: "You cannot delete your own account." };
+    }
+    const user = await prisma.user.findFirst({
+      where: { id, projectId: session.projectId },
+      select: { role: true, email: true, studentId: true, teacherId: true },
+    });
+    if (!user) return { error: "User not found." };
+    if (user.role === "ADMIN") {
+      const admins = await prisma.user.count({
+        where: { projectId: session.projectId, role: "ADMIN", status: true },
+      });
+      if (admins <= 1) {
+        return { error: "This is the last active administrator; another one must stay." };
+      }
+    }
+    await prisma.$transaction(async (tx) => {
+      // A portal account belongs to its profile; deleting it must not delete
+      // the student or teacher record itself.
+      await tx.user.update({
+        where: { id },
+        data: { studentId: null, teacherId: null },
+      });
+      await tx.user.delete({ where: { id } });
+    });
+    await auditTenant(session, "DELETE", "User", id, { email: user.email });
+    revalidatePath(`/t/${session.projectSlug}/users`);
+    return { success: `User ${user.email} deleted.` };
+  } catch (error) {
+    return {
+      error: errorMessage(error).includes("foreign key")
+        ? "This user has records that point to the account. Disable it instead."
+        : errorMessage(error),
+    };
   }
 }

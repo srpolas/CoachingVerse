@@ -21,6 +21,7 @@ import {
   backfillPortalAccountsAction,
   disableUser,
 } from "@/server/actions/users";
+import { deleteUser, resetUserPassword } from "@/server/actions/users";
 import { formatDateTime } from "@/lib/utils";
 
 export const metadata = { title: "Users" };
@@ -35,10 +36,22 @@ export default async function UsersPage({
   if (!project) notFound();
   const session = await requireTenantSession(project);
 
-  const users = await prisma.user.findMany({
-    where: { projectId: project.id },
-    orderBy: [{ role: "asc" }, { name: "asc" }],
-  });
+  const [users, classes] = await Promise.all([
+    prisma.user.findMany({
+      where: { projectId: project.id },
+      orderBy: [{ role: "asc" }, { name: "asc" }],
+    }),
+    prisma.class.findMany({
+      where: { projectId: project.id, deletedAt: null },
+      orderBy: { numericalOrder: "asc" },
+      select: { id: true, name: true },
+    }),
+  ]);
+  const className = new Map(classes.map((cls) => [cls.id, cls.name]));
+  const scopeOf = (user: (typeof users)[number]) =>
+    Array.isArray(user.allowedClassIds)
+      ? (user.allowedClassIds as unknown[]).map(String).map((id) => className.get(id) ?? id)
+      : [];
 
   return (
     <div className="space-y-6">
@@ -68,6 +81,7 @@ export default async function UsersPage({
             <TH>User</TH>
             <TH>Role</TH>
             <TH>Status</TH>
+            <TH>Class scope</TH>
             <TH>Last login</TH>
             <TH />
           </TR>
@@ -95,6 +109,9 @@ export default async function UsersPage({
                     {user.status ? "Active" : "Disabled"}
                   </Badge>
                 </TD>
+                <TD className="text-xs text-muted-foreground">
+                  {scopeOf(user).length > 0 ? scopeOf(user).join(", ") : "Every class"}
+                </TD>
                 <TD className="text-muted-foreground">
                   {formatDateTime(user.lastLoginAt)}
                 </TD>
@@ -107,14 +124,43 @@ export default async function UsersPage({
                       Edit
                     </Link>
                     {user.id === session.sub ? null : (
-                      <ConfirmForm
-                        action={disableUser}
-                        hidden={{ id: user.id }}
-                        confirmText={`Disable ${user.email}?`}
-                        variant="ghost"
-                      >
-                        Disable
-                      </ConfirmForm>
+                      <>
+                        <details className="text-xs">
+                          <summary className="cursor-pointer text-muted-foreground">
+                            Reset password
+                          </summary>
+                          <div className="mt-2 w-56">
+                            <RecordForm
+                              action={resetUserPassword}
+                              submitLabel="Reset"
+                              hidden={{ id: user.id }}
+                              fields={[
+                                {
+                                  name: "password",
+                                  label: "New password (blank makes a temporary one)",
+                                  type: "text",
+                                },
+                              ]}
+                            />
+                          </div>
+                        </details>
+                        <ConfirmForm
+                          action={disableUser}
+                          hidden={{ id: user.id }}
+                          confirmText={`Disable ${user.email}?`}
+                          variant="ghost"
+                        >
+                          Disable
+                        </ConfirmForm>
+                        <ConfirmForm
+                          action={deleteUser}
+                          hidden={{ id: user.id }}
+                          confirmText={`Delete ${user.email} entirely? Disable is safer when the account has history.`}
+                          variant="ghost"
+                        >
+                          Delete
+                        </ConfirmForm>
+                      </>
                     )}
                   </div>
                 </TD>
